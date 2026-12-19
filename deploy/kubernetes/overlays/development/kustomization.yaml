@@ -1,0 +1,32 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../..
+namespace: dev-openagent
+namePrefix: dev-
+images:
+  - name: ghcr.io/awais-akhtar/openagent
+    newName: openagent
+    newTag: development
+patches:
+  - target:
+      kind: Deployment
+      name: openagent
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 100m
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 256Mi
+  # namePrefix renames the Service but not the URL inside the backup arguments.
+  - target:
+      kind: CronJob
+      name: openagent-backup
+    patch: |-
+      - op: replace
+        path: /spec/jobTemplate/spec/template/spec/containers/0/args/10
+        value: http://dev-openagent:8765/api/backups/create

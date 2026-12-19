@@ -1,0 +1,13 @@
+{
+  "name": "openagent-react-console",
+  "private": true,
+  "type": "module",
+  "version": "0.13.0",
+  "scripts": {
+    "dev": "npm run dev:web",
+    "start": "npm run dev:web",
+    "dev:web": "npm --prefix frontend run dev",
+    "build:web": "npm --prefix frontend run build",
+    "check:web": "npm --prefix frontend run check"
+  }
+}

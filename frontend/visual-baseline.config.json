@@ -1,0 +1,33 @@
+{
+  "name": "OpenAgent + CodeQ approved frontend visual baseline",
+  "canonicalSource": "reference/frontend-final-approved.html (immutable approved copy; SHA pinned below)",
+  "canonicalSha256": "BDCF0F5E24121A94C562B524EF49AB2F9B8582ED5F083B79045AE3C01AAC6CE1",
+  "browser": {
+    "name": "Google Chrome",
+    "version": "157.0.8103.78",
+    "executable": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "deviceScaleFactor": 1
+  },
+  "viewport": [
+    { "name": "desktop-1440x900", "width": 1440, "height": 900 },
+    { "name": "desktop-1280x800", "width": 1280, "height": 800 }
+  ],
+  "themes": ["light", "dark"],
+  "routes": [
+    "home", "chat", "agents", "research", "files", "automations", "calendar", "models", "settings", "codeq", "knowledge", "voice", "assistant", "communications", "security", "developer", "engine", "science", "twin", "vault", "scraper", "finetune", "tools"
+  ],
+  "fontSettle": "await document.fonts.ready before capture",
+  "clock": "2026-10-14T12:00:00.000Z",
+  "fixtureFiles": {},
+  "imageComparison": "native full viewport PNG dimensions; strict RGBA pixel equality; pair only matching route, theme, viewport, and fixture state",
+  "buildOutput": "dist/ (isolated); never ../web as a normal build side effect",
+  "fixtureDelivery": "disabled; the Live-only application has no demo fixture assets",
+  "ownerApprovedCurrentLayout": {
+    "status": "These explicit later UI instructions supersede conflicting regions of the immutable HTML screenshot for the listed routes. Keep the HTML unchanged and retain these current React layouts.",
+    "shell": "The owner's later shell/sidebar instructions supersede the older HTML sidebar geometry: keep the expanded primary sidebar at 170px and the Chat conversation-history panel at 250px on desktop, including the later arrow placement and relocated Settings/More tools/theme controls. Omit the removed global page-name/breadcrumb and redundant recent-chat/search shortcut areas. Preserve these later preferences in every route comparison; do not treat the canonical HTML's 252px navigation sidebar as the target for the current React shell.",
+    "home": "Show a live local technical dashboard with real CPU, memory and storage readings and updating trends. Do not restore project/recent-activity/shortcut feeds or show fabricated measurements. Keep unavailable states concise.",
+    "chat": "Keep a conversation-centered ChatGPT-like workspace with real history, message actions, attachment and model/tool controls. Start clean without sample conversations or an idle execution trace. Preserve the centered live-voice orb and requested message layout.",
+    "codeq": "Keep the requested VS Code-like workspace: Explorer, multi-file Monaco editor, Work Graph, CodeQ assistant rail and real integrated bottom terminal. Preserve the owner's removal of Preview and Git panels.",
+    "comparisonRule": "Classify differences in these owner-approved regions as intentional deltas from the pinned legacy HTML; test their current structure/behavior against these instructions. Continue canonical visual comparison for unaffected regions using equivalent data and states."
+  }
+}

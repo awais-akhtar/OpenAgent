@@ -1,0 +1,145 @@
+[project]
+name = "openagent"
+version = "0.13.0"
+description = "Privacy-first self-hosted AI operating system."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+  { name = "Awais Akhtar" }
+]
+dependencies = [
+  "argon2-cffi>=23,<26",
+  "certifi>=2026.10.18",
+  "cryptography>=50,<51",
+  "pywinpty>=2.0; sys_platform == 'win32'",
+  "tzdata>=2024.1; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest>=9,<10",
+]
+voice = [
+  "vosk>=0.3.45",
+]
+rag = [
+  "faiss-cpu>=1.8,<2",
+  "fastembed>=0.4,<1",
+]
+rag-chroma = [
+  "chromadb>=1,<2",
+]
+science = [
+  "numpy>=1.26,<3",
+  "scipy>=1.12,<2",
+  "sympy>=1.12,<2",
+  "pint>=0.24,<1",
+]
+media = [
+  "Pillow>=13,<14",
+  "pypdf>=6.21.4,<7",
+  "pypdfium2>=4,<6",
+  "reportlab>=4,<5",
+]
+security = [
+  "webauthn>=3,<4",
+]
+browser = [
+  "playwright>=1.48,<2",
+]
+engine = [
+  "numpy>=1.26,<3",
+  "regex>=2024.0.0",
+  "tokenizers>=0.21,<1",
+  "threadpoolctl>=3.6,<4",
+]
+engine-native = [
+  "numpy>=1.26,<3",
+  "regex>=2024.0.0",
+  "numba>=0.61,<1",
+  "tokenizers>=0.21,<1",
+  "threadpoolctl>=3.6,<4",
+]
+engine-torch = [
+  "numpy>=1.26,<3",
+  "regex>=2024.0.0",
+  "torch>=2.6,<3",
+  "tokenizers>=0.21,<1",
+  "threadpoolctl>=3.6,<4",
+]
+engine-vulkan = [
+  "numpy>=1.26,<3",
+  "regex>=2024.0.0",
+  "wgpu>=0.32,<1",
+  "tokenizers>=0.21,<1",
+  "threadpoolctl>=3.6,<4",
+]
+engine-hf-moe = [
+  "numpy>=1.26,<3",
+  "torch>=2.6,<3",
+  "transformers>=4.57,<5",
+  "accelerate>=1.15,<2",
+  "safetensors>=0.6,<1",
+]
+code-index = [
+  "tree-sitter-language-pack>=1.25,<2",
+]
+office = [
+  "python-docx>=1.1,<2",
+  "python-pptx>=1.0,<2",
+  "openpyxl>=3.1,<4",
+]
+full = [
+  "vosk>=0.3.45",
+  "faiss-cpu>=1.8,<2",
+  "fastembed>=0.4,<1",
+  "numpy>=1.26,<3",
+  "regex>=2024.0.0",
+  "scipy>=1.12,<2",
+  "sympy>=1.12,<2",
+  "pint>=0.24,<1",
+  "Pillow>=13,<14",
+  "pypdf>=6.21.4,<7",
+  "pypdfium2>=4,<6",
+  "reportlab>=4,<5",
+  "webauthn>=3,<4",
+  "playwright>=1.48,<2",
+  "tokenizers>=0.21,<1",
+  "threadpoolctl>=3.6,<4",
+  "python-docx>=1.1,<2",
+  "python-pptx>=1.0,<2",
+  "openpyxl>=3.1,<4",
+]
+
+[project.scripts]
+openagent = "openagent.__main__:main"
+openagent-desktop = "openagent.desktop:main"
+openagent-workbench = "openagent.workbench:main"
+openagent-hard-check = "openagent.application.hard_check:main"
+openagent-worker = "openagent.application.worker:main"
+openagent-backup = "openagent.application.backup_cli:main"
+openagent-production-proof = "openagent.application.production_proof:main"
+openagent-codeq = "openagent.codebase.cli:main"
+openagent-codeq-grammars = "openagent.codebase.tree_sitter_install:main"
+openagent-olmoe = "openagent.adaptive_engine.cli.olmoe_cli:main"
+openagent-native-olmoe = "openagent.adaptive_engine.cli.native_olmoe_cli:main"
+openagent-publisher-v41 = "openagent.adaptive_engine.cli.publisher_v41_cli:main"
+openagent-publisher-k3 = "openagent.adaptive_engine.cli.publisher_k3_cli:main"
+openagent-olmoe-serve = "openagent.adaptive_engine.serving.olmoe_serve:main"
+openagent-hf-moe = "openagent.adaptive_engine.cli.hf_moe_cli:main"
+openagent-checkpoint-recovery = "openagent.adaptive_engine.checkpoint_recovery:main"
+
+[tool.setuptools.package-data]
+"openagent.adaptive_engine" = ["native/*.c", "native/*.h", "native/CMakeLists.txt", "*.c", "*.h", "**/*.c", "**/*.h"]
+"*" = ["*.c", "*.h", "*.cu", "*.swift", "*.metal", "*.hip", "*.cpp"]
+
+[tool.setuptools.packages.find]
+include = ["openagent*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".git", ".qa", "deleted files", "frontend", "node_modules", "unused"]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"

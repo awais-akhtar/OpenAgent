@@ -1,0 +1,37 @@
+# TLS reverse proxy for OpenAgent, which has no TLS of its own. Run Caddy on the
+# same machine; the server stays on 127.0.0.1. See docs/deployment.md for the
+# environment the server needs. Start with:
+#   caddy run --config deploy/reverse-proxy/Caddyfile
+#
+# OPENAGENT_PUBLIC_HOST is the name clients type. Caddy passes it on as Host, so
+# it must also be listed in OPENAGENT_TRUSTED_HOSTS (or, for personal_remote,
+# OPENAGENT_PERSONAL_REMOTE_HOSTS).
+
+{$OPENAGENT_PUBLIC_HOST} {
+	# A certificate from Caddy's own authority, for a private network or VPN.
+	# Each client device must trust its root certificate (see `caddy trust`).
+	tls internal
+
+	header Strict-Transport-Security "max-age=31536000"
+
+	# OPENAGENT_UPLOAD_LIMIT_BYTES. The server applies the smaller JSON limit.
+	request_body {
+		max_size 52428800
+	}
+
+	reverse_proxy 127.0.0.1:8765 {
+		# Replace whatever the caller claimed: these decide rate limiting.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto https
+		header_up -Forwarded
+
+		# Send streamed answers as they are produced.
+		flush_interval -1
+
+		transport http {
+			dial_timeout 5s
+			# Model generation can stay silent for a long time.
+			response_header_timeout 1h
+		}
+	}
+}
