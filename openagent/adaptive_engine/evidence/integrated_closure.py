@@ -68,71 +68,6 @@ class P02NativeCPUConverter:
         "int8-row",  # 8-bit quantization
     }
 
-    # All 9 supported families for Phase 1
-    PHASE1_FAMILIES = {
-        "mixtral",
-        "olmoe",
-        "qwen35",
-        "qwen4",
-        "glm5-next",
-        "inkling",
-        "glm-dsa",
-        "kimi-k3",
-        "deepseek-v41",
-    }
-
-    # All 11 required chain dimensions in order
-    REQUIRED_CHAIN_DIMENSIONS = (
-        "configuration",
-        "inventory",
-        "loading",
-        "execution",
-        "cache_tp",
-        "native_abi",
-        "factory",
-        "cli",
-        "gateway",
-        "recovery",
-        "tooling",
-    )
-
-    @classmethod
-    def is_cpu_native_candidate(cls, case: Dict[str, Any]) -> bool:
-        """Check if this case is a CPU-native candidate (backend native or public-range)."""
-        if case.get("family") not in cls.PHASE1_FAMILIES:
-            return False
-
-        backend = case.get("backend")
-        if backend not in ("native", "public-range"):
-            return False
-
-        # Check if format is CPU-compatible
-        persisted_format = case.get("persisted_format", "")
-        if persisted_format not in cls.CPU_COMPATIBLE_FORMATS:
-            return False
-
-        return True
-
-    @classmethod
-    def validate_chain_completeness(
-        cls, case: Dict[str, Any]
-    ) -> Tuple[bool, List[str]]:
-        """
-        Validate all 11 P02 chain dimensions are present with references.
-
-        Returns:
-            (is_complete, missing_dimensions)
-        """
-        missing = []
-        chain = case.get("callable_chain", {})
-
-        for dimension in cls.REQUIRED_CHAIN_DIMENSIONS:
-            refs = chain.get(dimension, ())
-            if not refs or not all(isinstance(r, str) for r in refs):
-                missing.append(dimension)
-
-        return len(missing) == 0, missing
-
     @classmethod
     def convert_candidate_to_verified(
         cls, case: Dict[str, Any]
@@ -177,12 +112,6 @@ class MediaFrameState:
     owned_tensors: Dict[str, Any]
     geometry_validated: bool = False
     backpressure_active: bool = False
-
-    def cleanup_on_cancel(self, reason: str) -> None:
-        """Cleanup when execution is cancelled."""
-        self.owned_tensors.clear()
-        self.backpressure_active = False
-
 
 class ExecutionServiceMediaLifecycle:
     """
@@ -234,14 +163,6 @@ class RNGSnapshot:
     target_state: bytes  # Frozen RNG state
     draft_state: bytes
     snapshot_id: str = field(default_factory=lambda: str(uuid4()))
-
-    def verify_equal(self, other: "RNGSnapshot") -> bool:
-        """Verify both RNGs match."""
-        return (
-            self.target_state == other.target_state
-            and self.draft_state == other.draft_state
-        )
-
 
 class SpeculativeRNGManager:
     """
@@ -410,18 +331,6 @@ class DistributedBankConsensus:
 # ============================================================================
 
 
-@dataclass
-class FormatValidationState:
-    """Track format validation for one expert bank."""
-
-    format_name: str
-    family: str
-    scale_validated: bool = False
-    rotation_completed: bool = False
-    device_admitted: bool = False
-    error_reason: Optional[str] = None
-
-
 class ExpertPackingFormatValidator:
     """
     Integration into expert_packing module.
@@ -464,21 +373,6 @@ class ExpertPackingFormatValidator:
 # ============================================================================
 # A08: FAMILY ABI CALLBACK OWNERSHIP
 # ============================================================================
-
-
-@dataclass
-class ABICallbackRegistration:
-    """Register callback ownership for one family."""
-
-    family: str
-    callback_owner: str
-    per_session_lock: bool
-    reentrancy_check: bool
-    output_validation: str
-
-    def __post_init__(self):
-        if not self.callback_owner or not self.output_validation:
-            raise ValueError("callback owner and validator required")
 
 
 class FamilyABICallbackManager:
@@ -1107,15 +1001,6 @@ def integrate_phase1_closure():
         "legacy Phase 1 helpers are not production integrations; use the "
         "family/session factories and canonical receipt validator"
     )
-
-
-def verify_phase1_closed() -> bool:
-    """
-    Final verification: phase1_closed=True only if all 11 phases pass.
-    """
-    validator = Phase1ValidatorComplete()
-    result = validator.validate_all()
-    return result.get("phase1_closed", False)
 
 
 if __name__ == "__main__":

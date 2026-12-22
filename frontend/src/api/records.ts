@@ -1,7 +1,7 @@
 /** Safe narrowing helpers for JSON payloads returned by the backend. */
 export type JsonRecord = Record<string, unknown>;
 
-export function isJsonRecord(value: unknown): value is JsonRecord {
+function isJsonRecord(value: unknown): value is JsonRecord {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 

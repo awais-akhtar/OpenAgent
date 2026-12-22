@@ -29,6 +29,7 @@ from openagent.domain.security.process_policy import ProcessPolicy, run_process
 from openagent.infrastructure.persistence.storage import OpenAgentStore
 from openagent.infrastructure.util.files import (
     atomic_write_bytes,
+    file_stamp,
     is_within,
     sha256_file,
 )
@@ -63,16 +64,6 @@ class MediaManager:
 
     def initialize(self) -> None:
         self.store.initialize()
-        with self.store.session() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            columns = {
-                row["name"]
-                for row in connection.execute("PRAGMA table_info(media_assets)")
-            }
-            if "owner" not in columns:
-                connection.execute(
-                    "ALTER TABLE media_assets ADD COLUMN owner TEXT NOT NULL DEFAULT ''"
-                )
         # Stored media lives in this data folder; rows record it relative to
         # the folder so a copied or moved data folder reads its own copy.
         with self.store.session() as connection:
@@ -526,13 +517,10 @@ class MediaManager:
                 after = os.fstat(source.fileno())
             current = path.stat()
 
-            def stamp(info: os.stat_result) -> tuple[int, int, int, int]:
-                return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
-
             if (
                 len(data) != expected_size
-                or stamp(before) != stamp(after)
-                or stamp(before) != stamp(current)
+                or file_stamp(before) != file_stamp(after)
+                or file_stamp(before) != file_stamp(current)
                 or sha256_hex(data) != str(asset.get("content_hash", ""))
             ):
                 return None
@@ -750,18 +738,10 @@ class MediaManager:
                 after = os.fstat(source.fileno())
             current = resolved.stat()
 
-            def stamp(info):
-                return (
-                    info.st_dev,
-                    info.st_ino,
-                    info.st_size,
-                    info.st_mtime_ns,
-                )
-
             if (
                 len(data) != before.st_size
-                or stamp(before) != stamp(after)
-                or stamp(before) != stamp(current)
+                or file_stamp(before) != file_stamp(after)
+                or file_stamp(before) != file_stamp(current)
                 or sha256_hex(data) != str(asset.get("content_hash", ""))
             ):
                 return None

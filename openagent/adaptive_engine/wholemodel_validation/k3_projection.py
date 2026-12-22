@@ -143,10 +143,6 @@ class K3ProjectedMLAReader:
         return raw
 
 
-def create_k3_projected_mla_reader(*, schema, options):
-    return K3ProjectedMLAReader(options["execution_config"], schema)
-
-
 def create_k3_projected_candidate_adapter(*, offline_root, options):
     """Existing pinned native checkpoint loader, opt-in projected cache view.
 

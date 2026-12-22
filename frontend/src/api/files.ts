@@ -1,4 +1,4 @@
-export type FileReadErrors = {
+type FileReadErrors = {
   read?: string;
   encode?: string;
 };

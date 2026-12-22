@@ -173,7 +173,6 @@ class ColumnParallelLinear:
         self._bias_shard = (
             None if bias is None else np.array(comm.scatter(bias, dim=0), copy=True)
         )
-        self._out_features_shard = self._weight_shard.shape[1]
 
     def forward(self, x: np.ndarray) -> np.ndarray:
         """x: (..., in_features) → (..., out_shard)"""
@@ -181,11 +180,6 @@ class ColumnParallelLinear:
         if self._bias_shard is not None:
             out = out + self._bias_shard
         return out
-
-    @property
-    def out_features_shard(self) -> int:
-        return self._out_features_shard
-
 
 class RowParallelLinear:
     """Linear layer split along input dimension (row parallel).
@@ -205,7 +199,6 @@ class RowParallelLinear:
         self._comm = comm
         self._bias = bias
         self._weight_shard = np.array(comm.scatter(weight, dim=0), copy=True)
-        self._in_shard = self._weight_shard.shape[0]
 
     def forward(self, x_shard: np.ndarray) -> np.ndarray:
         """x_shard: (..., in_shard) → (..., out_features); allreduced across ranks."""
@@ -214,11 +207,6 @@ class RowParallelLinear:
         if self._bias is not None:
             result = result + self._bias
         return result
-
-    @property
-    def in_features_shard(self) -> int:
-        return self._in_shard
-
 
 # ---------------------------------------------------------------------------
 # TensorParallelExpertShard
@@ -345,17 +333,6 @@ class Phase3TensorParallelSession(CheckedSessionForwardingMixin):
         self._dispatch_miss = 0
 
     # ---- expert registration ------------------------------------------------
-
-    def register_expert(
-        self,
-        expert_id: str,
-        gate_w: np.ndarray,
-        up_w: np.ndarray,
-        down_w: np.ndarray,
-    ) -> None:
-        if self._closed:
-            raise RuntimeError("Phase3TensorParallelSession is closed")
-        self._registry.register(expert_id, gate_w, up_w, down_w)
 
     # ---- expert dispatch hook -----------------------------------------------
 

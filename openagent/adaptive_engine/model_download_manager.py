@@ -420,10 +420,6 @@ class ModelDownloadManager:
         with self._lock:
             return self._registry.get(model_id)
 
-    def registered_models(self) -> Tuple[str, ...]:
-        with self._lock:
-            return tuple(sorted(self._registry))
-
     # ── Queue ─────────────────────────────────────────────────────────────
 
     def enqueue(

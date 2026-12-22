@@ -8,6 +8,7 @@ import random
 from statistics import fmean
 from typing import Iterable, Mapping, Sequence
 
+from ...infrastructure.util.numbers import solve_linear_system
 from .dataset import is_number, validate_records
 
 
@@ -218,25 +219,4 @@ def _least_squares(
                 gram[left][right] += row[left] * row[right]
     for index in range(1, columns):
         gram[index][index] += max(1e-12, regularization)
-    return _solve(gram, rhs)
-
-
-def _solve(matrix: Sequence[Sequence[float]], vector: Sequence[float]) -> list[float]:
-    size = len(vector)
-    augmented = [list(matrix[row]) + [float(vector[row])] for row in range(size)]
-    for pivot in range(size):
-        best = max(range(pivot, size), key=lambda row: abs(augmented[row][pivot]))
-        if abs(augmented[best][pivot]) < 1e-12:
-            continue
-        augmented[pivot], augmented[best] = augmented[best], augmented[pivot]
-        scale = augmented[pivot][pivot]
-        augmented[pivot] = [value / scale for value in augmented[pivot]]
-        for row in range(size):
-            if row == pivot:
-                continue
-            factor = augmented[row][pivot]
-            augmented[row] = [
-                left - factor * right
-                for left, right in zip(augmented[row], augmented[pivot])
-            ]
-    return [augmented[row][-1] for row in range(size)]
+    return solve_linear_system(gram, rhs)

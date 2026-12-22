@@ -42,8 +42,6 @@ ROUTES = (
     ("POST", "/api/developer/graphql"),
 )
 POST_PATHS = frozenset(path for method, path in ROUTES if method == "POST")
-PUT_PATHS = frozenset(path for method, path in ROUTES if method == "PUT")
-DELETE_PATHS = frozenset(path for method, path in ROUTES if method == "DELETE")
 
 
 def contract() -> dict[str, object]:

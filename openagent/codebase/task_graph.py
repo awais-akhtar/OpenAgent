@@ -103,9 +103,6 @@ def independent_batch(
     return batch
 
 
-SLICE_LAYERS = ("ui", "api", "persistence", "tests")
-
-
 def layer_of(path: str) -> str | None:
     """Classify a repository path into a vertical-slice layer, or None when unknown.
 

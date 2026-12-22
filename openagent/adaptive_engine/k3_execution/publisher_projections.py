@@ -36,34 +36,12 @@ class K3PublisherProjections:
         from .device_policy import admit_device
 
         target = admit_device(torch, device, allow_cpu=True)
-        allowed = {
-            "q_proj",
-            "k_proj",
-            "v_proj",
-            "q_a_proj",
-            "q_b_proj",
-            "kv_a_proj_with_mqa",
-            "kv_b_proj",
-            "o_proj",
-            "f_a_proj",
-            "f_b_proj",
-            "b_proj",
-            "g_proj",
-            "gate_proj",
-            "up_proj",
-            "down_proj",
-            "w1",
-            "w2",
-            "w3",
-            "lm_head",
-            "embed_tokens",
-            "routed_expert_down_proj",
-            "routed_expert_up_proj",
-            "wqkv",
-            "wo",
-            "fc0",
-            "fc1",
-        }
+        from ..publisher_checkpoint.contracts import (
+            K3_MAPPED_PROJECTION_NAMES,
+            K3_PROJECTION_NAMES,
+        )
+
+        allowed = K3_PROJECTION_NAMES | K3_MAPPED_PROJECTION_NAMES | {"embed_tokens"}
         bindings = {}
         for rule in checkpoint.report.contracts:
             if (

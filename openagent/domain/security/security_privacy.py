@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from openagent.infrastructure.persistence.schema_columns import ensure_columns
+
 import json
 import secrets
 from typing import Any
@@ -132,16 +134,11 @@ class SecurityPrivacyManager:
                 );
                 """
             )
-            columns = {
-                row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(security_sandbox_profiles)"
-                ).fetchall()
-            }
-            if "owner" not in columns:
-                connection.execute(
-                    "ALTER TABLE security_sandbox_profiles ADD COLUMN owner TEXT NOT NULL DEFAULT 'local'"
-                )
+            ensure_columns(
+                connection,
+                "security_sandbox_profiles",
+                {"owner": "TEXT NOT NULL DEFAULT 'local'"},
+            )
 
     def seed_defaults(self) -> None:
         if not self.sandbox_profiles():

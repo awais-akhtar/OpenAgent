@@ -5,21 +5,17 @@ No upstream quantizer or execution implementation is used.
 """
 
 import math
-from itertools import islice
 import struct
-import traceback
 
 import numpy as np
 
 from .expert_kernels import (
-    ExpertPayloadSource,
     KernelBackendInfo,
     KernelCapabilities,
     KernelEvidence,
     execute_single_token,
-    _finite_matrix,
-    _lease,
-    _validate_routes,
+    pack_expert_matrices,
+    _execute_direct_batch,
 )
 
 DTYPE = "q5_0"
@@ -107,13 +103,14 @@ def pack_matrix(matrix, *, block_count=64):
 
 
 def pack_expert(gate, up, down, *, block_count=64):
-    matrices = tuple(np.asarray(matrix) for matrix in (gate, up, down))
-    if matrices[0].ndim != 2:
-        raise ValueError("gate must be a matrix")
-    i, h = matrices[0].shape
-    if tuple(matrix.shape for matrix in matrices) != _shapes(h, i):
-        raise ValueError("expert projection shape mismatch")
-    return b"".join(pack_matrix(matrix, block_count=block_count) for matrix in matrices)
+    return pack_expert_matrices(
+        gate,
+        up,
+        down,
+        shape_factory=_shapes,
+        matrix_packer=pack_matrix,
+        block_count=block_count,
+    )
 
 
 def decode_expert(payload, hidden_size, intermediate_size):
@@ -197,25 +194,6 @@ def scratch_bytes(hidden_size, intermediate_size):
     return intermediate_size * np.dtype(np.float32).itemsize
 
 
-def _detach_borrowed_frames(error):
-    queue = [error]
-    visited = set()
-    while queue:
-        current = queue.pop()
-        if id(current) in visited:
-            continue
-        visited.add(id(current))
-        queue.extend(
-            item
-            for item in (current.__cause__, current.__context__)
-            if item is not None
-        )
-        traceback.clear_frames(current.__traceback__)
-        current.__traceback__ = None
-        current.__cause__ = None
-        current.__context__ = None
-
-
 class Q5_0ExpertBackend:
     """Explicit scalar baseline over leased bytes; no decoded weight arrays."""
 
@@ -282,44 +260,18 @@ class Q5_0ExpertBackend:
             raise MemoryError("Q5_0 activation scratch exceeds max_scratch_bytes")
         if dtype != DTYPE:
             raise ValueError("unsupported Q5_0 dtype")
-        if not isinstance(source, ExpertPayloadSource):
-            raise TypeError("source must implement acquire(key)")
-        batch = np.ascontiguousarray(_finite_matrix(inputs, hidden_size))
-        route_rows = list(islice(iter(route_batch), len(batch) + 1))
-        if len(route_rows) != len(batch):
-            raise ValueError("one route list required per input row")
-        route_rows = [_validate_routes(row, "routes") for row in route_rows]
-        for routes in route_rows:
-            if any(weight > float(np.finfo(np.float32).max) for _, weight in routes):
-                raise ValueError("route weights must be representable as float32")
-        result = np.zeros_like(batch)
-        if not len(batch):
-            return result
-        activation = np.empty(intermediate_size, np.float32)
-        for row, routes in enumerate(route_rows):
-            for key, weight in routes:
-                failure = None
-                with _lease(source, key) as payload:
-                    if payload.nbytes != size:
-                        raise ValueError("Q5_0 payload size mismatch")
-                    try:
-                        with np.errstate(over="ignore", invalid="ignore"):
-                            status = self._run_expert(
-                                payload,
-                                batch[row],
-                                hidden_size,
-                                intermediate_size,
-                                np.float32(weight),
-                                activation,
-                                result[row],
-                            )
-                    except BaseException as error:
-                        _detach_borrowed_frames(error)
-                        failure = error
-                if failure is not None:
-                    raise failure from None
-                if status == 1:
-                    raise ValueError("Q5_0 deltas must be finite")
-                if status != 0:
-                    raise ArithmeticError("Q5_0 computation produced non-finite output")
-        return result
+        return _execute_direct_batch(
+            source,
+            inputs,
+            route_batch,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            payload_bytes=size,
+            kernel=lambda payload, x, weight, activation, out: self._run_expert(
+                payload, x, hidden_size, intermediate_size, weight, activation, out
+            ),
+            size_error="Q5_0 payload size mismatch",
+            invalid={1: "Q5_0 deltas must be finite"},
+            nonfinite="Q5_0 computation produced non-finite output",
+            errstate={"over": "ignore", "invalid": "ignore"},
+        )

@@ -10,7 +10,7 @@ import sys
 import time
 
 from ..experts.expert_packing import _scan_directory
-from ..experts.expert_runtime import SparseExpertManifest
+from ..experts.expert_runtime import PACKED_EXPERT_DTYPES, SparseExpertManifest
 from ..families.olmoe.olmoe import (
     OlmoeConfig,
     OlmoeModel,
@@ -46,24 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     pack.add_argument("--manifest", default=None)
     pack.add_argument(
         "--dtype",
-        choices=(
-            "float32",
-            "int8-row",
-            "int2-row",
-            "int3-grouped-g64",
-            "int4-row",
-            "int4-grouped-g64",
-            "mxfp4-e2m1-g32-ue8m0",
-            "q8_0",
-            "q8_1",
-            "q4_0",
-            "q4_1",
-            "q5_0",
-            "q5_1",
-            "fp8-e4m3-b128-f32",
-            "e8-lattice-caller-v1",
-            "iq3-format6-98-v1",
-        ),
+        choices=PACKED_EXPERT_DTYPES,
         default="int8-row",
     )
     pack.add_argument(

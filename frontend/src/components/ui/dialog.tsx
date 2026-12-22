@@ -2,7 +2,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from 'reac
 import * as Primitive from '@radix-ui/react-dialog';
 
 export const Root = Primitive.Root;
-export const Trigger = Primitive.Trigger;
 export const Portal = Primitive.Portal;
 export const Close = Primitive.Close;
 

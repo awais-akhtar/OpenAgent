@@ -646,10 +646,6 @@ class K3ExactEvidence:
         )
 
     @property
-    def admits_media(self):
-        return self._media is not None
-
-    @property
     def media_cases(self):
         """Detached case inventory for callers; never mutable live admission."""
         return tuple(

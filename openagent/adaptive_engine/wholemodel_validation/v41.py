@@ -51,14 +51,6 @@ class V41ReplaySnapshotReader:
         }
 
 
-def create_v41_replay_reader(*, schema, options):
-    return V41ReplaySnapshotReader(schema)
-
-
-def create_v41_full_cache_reader(*, schema, options):
-    return V41IncrementalCacheReader(schema)
-
-
 def create_v41_publisher_candidate_adapter(*, offline_root, options):
     """Concrete public packed publisher candidate, distinct from private V41Execution."""
     from .v41_publisher import create_v41_publisher_candidate_adapter as create

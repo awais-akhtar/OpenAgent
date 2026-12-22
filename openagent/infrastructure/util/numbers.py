@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
-from typing import Any
+from typing import Any, Sequence
 
 
 def env_int_clamped(name: str, default: int, minimum: int, maximum: int) -> int:
@@ -70,3 +70,27 @@ def bounded_int(value: Any, name: str, minimum: int, maximum: int) -> int:
     if not minimum <= result <= maximum:
         raise ValueError(f"{name} must be between {minimum} and {maximum}")
     return result
+
+
+def solve_linear_system(
+    matrix: Sequence[Sequence[float]], vector: Sequence[float]
+) -> list[float]:
+    size = len(vector)
+    augmented = [list(matrix[row]) + [float(vector[row])] for row in range(size)]
+    for pivot in range(size):
+        best = max(range(pivot, size), key=lambda row: abs(augmented[row][pivot]))
+        if abs(augmented[best][pivot]) < 1e-12:
+            continue
+        augmented[pivot], augmented[best] = augmented[best], augmented[pivot]
+        scale = augmented[pivot][pivot]
+        augmented[pivot] = [value / scale for value in augmented[pivot]]
+        for row in range(size):
+            if row == pivot:
+                continue
+            factor = augmented[row][pivot]
+            if factor:
+                augmented[row] = [
+                    left - factor * right
+                    for left, right in zip(augmented[row], augmented[pivot])
+                ]
+    return [augmented[row][-1] for row in range(size)]

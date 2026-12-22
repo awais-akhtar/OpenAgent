@@ -7,9 +7,9 @@ This page lists the local lifecycle features of ten operational areas: what each
 - Durable sessions, worker jobs, retry limits, cancellation, checkpoints,
   sources, source graphs, branches, archive, unarchive, and delete are stored in
   SQLite.
-- `GET /api/research/sessions/{id}/stream` is a real server-sent event stream.
+- `GET /api/research/sessions/{id}/stream` is a server-sent event stream.
   Checkpoint IDs are durable cursors, so a client can reconnect with
-  `after_id` without losing progress.
+  `after_id` and resume where it left off.
 - Privacy boundary: research stays local unless that individual session has
   `allow_external=true`. The progress stream reads local session state only.
 
@@ -89,7 +89,3 @@ This page lists the local lifecycle features of ten operational areas: what each
 - Privacy boundary: remote probes send only a fixed certification prompt to an
   explicitly approved HTTPS endpoint. Localhost endpoints do not cross the
   machine boundary.
-
-## Release proof
-
-

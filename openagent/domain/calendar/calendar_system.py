@@ -13,6 +13,8 @@ Features:
 
 from __future__ import annotations
 
+from openagent.infrastructure.persistence.schema_columns import ensure_columns
+
 import hashlib
 import json
 import re
@@ -462,11 +464,8 @@ class CalendarSystem:
         """Apply additive schema migrations for older local databases."""
 
         def ensure_column(table: str, column_def: str) -> None:
-            column_name = column_def.split()[0]
-            rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
-            existing = {str(row[1]) for row in rows}
-            if column_name not in existing:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column_def}")
+            column_name, _, definition = column_def.partition(" ")
+            ensure_columns(conn, table, {column_name: definition})
 
         # calendars
         ensure_column("calendars", "description TEXT NOT NULL DEFAULT ''")

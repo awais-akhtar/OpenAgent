@@ -27,7 +27,7 @@ export const initialAutomationStep = () => ({ action: "add_event", title: "", co
 
 export const automationIcons: Record<string, LucideIcon> = { "file-text": FileText, code: Code2, "book-open": BookOpen, "chart-column": BarChart3, bell: Bell };
 
-export function parseStepValue(key: string, value: string): unknown {
+function parseStepValue(key: string, value: string): unknown {
   const field = key === "condition" || key === "sections" || key === "rows" || key === "body";
   if (!field || !value.trim()) return value;
   try { return JSON.parse(value); } catch { throw new Error(`${key} must contain valid JSON.`); }

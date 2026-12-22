@@ -122,33 +122,11 @@ class AdaptiveExecutionEngine:
         self.universal = UniversalEngine()
         # Every verified-admitted checkpoint identity gets its exact opener and
         # route resolver; registration failure is a startup failure.
-        self.universal_model_types = register_production_universal_adapters(
-            self.universal
-        )
+        register_production_universal_adapters(self.universal)
         self.phase1b_root = self.runtime_root / "phase1b"
         self._phase1b_sessions: dict[int, Phase1BOptimizedSession] = {}
         self._phase1b_lock = threading.RLock()
         self.initialize()
-
-    def register_universal_adapter(
-        self,
-        model_type: str,
-        opener,
-        *,
-        route_resolver=None,
-        weight_storage: str = "resident",
-    ) -> None:
-        """Register one family adapter with an explicit weight storage contract.
-
-        Adapters default to resident weights and are rejected by UniversalEngine
-        until their owner can prove file-backed streamed execution.
-        """
-        self.universal.register(
-            model_type,
-            opener,
-            route_resolver=route_resolver,
-            weight_storage=weight_storage,
-        )
 
     def open_universal_model(
         self,
@@ -387,24 +365,6 @@ class AdaptiveExecutionEngine:
             storage_roots=storage_roots,
             prefetch_workers=prefetch_workers,
             prefetch_depth=prefetch_depth,
-        )
-
-    def open_hf_moe_model(
-        self,
-        model_directory: str | Path,
-        *,
-        resident_device: str = "cpu",
-        expert_placement=None,
-        offload_directory: str | Path | None = None,
-    ):
-        """Load a supported local library model with explicit expert placement."""
-        from .hf_moe import HFMoeAdapter
-
-        return HFMoeAdapter.load(
-            model_directory,
-            resident_device=resident_device,
-            expert_placement=expert_placement,
-            offload_directory=offload_directory,
         )
 
     def status(

@@ -17,7 +17,7 @@ export class ApiError extends Error {
   }
 }
 
-export function apiUrl(path: string): string {
+function apiUrl(path: string): string {
   // Every request helper below attaches the local bearer token. Keep its
   // destination on the configured backend even when a caller supplies a URL.
   if (!/^\/api(?:\/|\?|$)/.test(path)) throw new Error('Backend API path must start with /api.');
@@ -67,7 +67,7 @@ async function readJson(response: Response): Promise<JsonRecord> {
   return data;
 }
 
-export async function apiRequest<T extends JsonRecord = JsonRecord>(
+async function apiRequest<T extends JsonRecord = JsonRecord>(
   path: string,
   options: { method?: string; body?: unknown; signal?: AbortSignal; headers?: HeadersInit } = {},
 ): Promise<T> {

@@ -16,7 +16,11 @@ from uuid import uuid4
 
 from openagent.infrastructure.persistence.models import AuditEvent, utc_now
 from openagent.infrastructure.persistence.storage import OpenAgentStore
-from openagent.infrastructure.util.files import atomic_write_bytes, is_within
+from openagent.infrastructure.util.files import (
+    atomic_write_bytes,
+    file_stamp,
+    is_within,
+)
 from openagent.infrastructure.util.sql import like_escape
 from openagent.infrastructure.util.hashing import sha256_hex
 from openagent.infrastructure.util.limits import IMAGE_CONTENT_MAX_BYTES
@@ -957,13 +961,10 @@ def read_verified_image(
             after = os.fstat(source.fileno())
         current = resolved.stat()
 
-        def stamp(info: os.stat_result) -> tuple[int, int, int, int]:
-            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
-
         if (
             len(data) != before.st_size
-            or stamp(before) != stamp(after)
-            or stamp(before) != stamp(current)
+            or file_stamp(before) != file_stamp(after)
+            or file_stamp(before) != file_stamp(current)
         ):
             return None
     except (OSError, RuntimeError, ValueError):

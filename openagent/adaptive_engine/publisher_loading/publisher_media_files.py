@@ -7,7 +7,7 @@ from pathlib import Path
 import wave
 import numpy as np
 from ..recovery.session_recovery import _path
-from ..engine_checks import unique_pairs_hook
+from ..engine_checks import unique_pairs_hook, open_nofollow_readonly
 from ..native_ops.native_library_identity import _stamp
 from .publisher_media_inputs import normalize_video_fps
 from ..residency.owned_file_descriptor import close_after_failure, fdopen_owned
@@ -27,13 +27,7 @@ def read_regular(path, *, max_bytes):
     before = resolved.stat()
     if before.st_size > max_bytes:
         raise MemoryError("media file exceeds admission")
-    descriptor = os.open(
-        resolved,
-        os.O_RDONLY
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0),
-    )
+    descriptor = open_nofollow_readonly(resolved)
     try:
         opened = os.fstat(descriptor)
         if not stat.S_ISREG(opened.st_mode) or _stamp(opened) != _stamp(before):

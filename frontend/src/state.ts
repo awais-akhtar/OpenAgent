@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type ThemeMode = 'light' | 'dark' | 'system';
+type ThemeMode = 'light' | 'dark' | 'system';
 const STORAGE_THEME = 'oa-second-theme';
 const STORAGE_REDUCE_MOTION = 'oa-second-reduce-motion';
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from openagent.infrastructure.persistence.schema_columns import ensure_columns
+
 import base64
 from collections import Counter
 from datetime import datetime, timezone
@@ -416,12 +418,7 @@ class CommunicationHub:
     def _ensure_column(
         self, connection: Any, table: str, column: str, definition: str
     ) -> None:
-        columns = {
-            row["name"]
-            for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
-        }
-        if column not in columns:
-            connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        ensure_columns(connection, table, {column: definition})
 
     def seed_connectors(self) -> None:
         connectors = {

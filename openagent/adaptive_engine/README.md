@@ -1,6 +1,6 @@
 # Adaptive Engine Source Map
 
-This source map describes the adaptive engine's organization. Its shared lifecycle policies are separated from model-family arithmetic.
+This map shows how the adaptive engine is organised. Shared lifecycle code is kept apart from the arithmetic of individual model families.
 
 - `runtime.py` and `execution_service.py` connect the engine to the application runtime.
 - `universal_engine.py` is the shared session boundary for exact adapters.

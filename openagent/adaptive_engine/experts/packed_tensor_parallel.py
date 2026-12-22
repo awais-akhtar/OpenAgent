@@ -13,7 +13,7 @@ import numpy as np
 from ..distributed.tensor_parallel import (
     TensorParallelProjections,
     shard_bounds,
-    _failure_type_name,
+    _failure_message,
 )
 
 
@@ -141,12 +141,7 @@ class PackedFP8TensorParallelProjections(TensorParallelProjections):
                     self.device.type,
                 )
             except BaseException as failure:
-                message = _failure_type_name(failure)
-                error = (
-                    message + ": cooperative interruption"
-                    if isinstance(failure, (InterruptedError, KeyboardInterrupt))
-                    else message
-                )
+                error = _failure_message(failure)
             self._agree(descriptor, error)
             with self.local_stage((descriptor, "source-pin-allocation")):
                 providers = [None] * self.world_size
@@ -246,12 +241,7 @@ class PackedFP8TensorParallelProjections(TensorParallelProjections):
                 vector = np.array(observed, dtype=np.float32, order="C", copy=True)
                 descriptor = (source, observed.shape, groups, self.identity)
             except BaseException as failure:
-                message = _failure_type_name(failure)
-                error = (
-                    message + ": cooperative interruption"
-                    if isinstance(failure, (InterruptedError, KeyboardInterrupt))
-                    else message
-                )
+                error = _failure_message(failure)
             self._agree(descriptor, error)
             input_digest = None
             with self.local_stage((descriptor, "packed-input-fingerprint")):
@@ -299,12 +289,7 @@ class PackedFP8TensorParallelProjections(TensorParallelProjections):
                             begin = right
                     self._check_stage_cancelled()
                 except BaseException as failure:
-                    message = _failure_type_name(failure)
-                    error = (
-                        message + ": cooperative interruption"
-                        if isinstance(failure, (InterruptedError, KeyboardInterrupt))
-                        else message
-                    )
+                    error = _failure_message(failure)
                 self._agree(descriptor, error)
                 torch = self.torch
                 with torch.inference_mode():

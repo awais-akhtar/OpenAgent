@@ -2,7 +2,7 @@
 
 from contextlib import ExitStack
 from dataclasses import dataclass
-from ..engine_checks import descriptor_stamp
+from ..engine_checks import descriptor_stamp, open_nofollow_readonly
 from ..engine_checks import strict_json_loads, unique_pairs_hook
 import math
 import os
@@ -106,13 +106,7 @@ def _open_local(root, path, stack):
     before = resolved.stat()
     if not stat.S_ISREG(before.st_mode):
         raise ValueError("regular checkpoint file required")
-    descriptor = os.open(
-        resolved,
-        os.O_RDONLY
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0),
-    )
+    descriptor = open_nofollow_readonly(resolved)
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             raise ValueError("regular opened checkpoint file required")
@@ -428,24 +422,13 @@ def _admit_qwen35_multimodal_inventory(config, inventory, resident, *, max_bytes
         )
 
     vision, text, _, _ = NativeQwen35Vision.validate_config(config, max_bytes=max_bytes)
-    block_shapes = {
-        "norm1.weight": (8,),
-        "norm1.bias": (8,),
-        "norm2.weight": (8,),
-        "norm2.bias": (8,),
-        "attn.qkv.weight": (24, 8),
-        "attn.qkv.bias": (24,),
-        "attn.proj.weight": (8, 8),
-        "attn.proj.bias": (8,),
-        "mlp.linear_fc1.weight": (16, 8),
-        "mlp.linear_fc1.bias": (16,),
-        "mlp.linear_fc2.weight": (8, 16),
-        "mlp.linear_fc2.bias": (8,),
-    }
     expected_vision = dict(NativeQwen35Vision._shapes)
     for layer in range(vision["depth"]):
         expected_vision.update(
-            {f"blocks.{layer}.{name}": shape for name, shape in block_shapes.items()}
+            {
+                f"blocks.{layer}.{name}": shape
+                for name, shape in NativeQwen35Vision._block_shapes.items()
+            }
         )
     vision_prefix = "model.visual."
     actual_vision = {

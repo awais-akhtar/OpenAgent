@@ -6,6 +6,33 @@ import math
 from ..failure_reporting import add_failure_note, failure_summary
 
 
+def copy_converted_rgb(frame, copy):
+    """Return a read-only ``copy(frame.convert("RGB"))`` and always release the temporary image.
+
+    A cleanup failure is attached to the copy failure instead of replacing it.
+    """
+    converted = frame.convert("RGB")
+    try:
+        copied = copy(converted)
+    except BaseException as primary:
+        close = getattr(converted, "close", None)
+        if callable(close):
+            try:
+                close()
+            except BaseException as cleanup:
+                add_failure_note(
+                    primary,
+                    "temporary publisher RGB conversion cleanup failed: "
+                    + failure_summary(cleanup),
+                )
+        raise
+    close = getattr(converted, "close", None)
+    if callable(close):
+        close()
+    copied.flags.writeable = False
+    return copied
+
+
 def normalize_video_fps(value):
     """Return a canonical finite positive FPS value for selected-frame media."""
     if type(value) not in (int, float) or isinstance(value, bool):
@@ -166,25 +193,10 @@ class PublisherVideoInput:
             else:
                 import numpy as np
 
-                converted = frame.convert("RGB")
-                try:
-                    copied = np.array(converted, dtype=np.uint8, order="C", copy=True)
-                except BaseException as primary:
-                    close = getattr(converted, "close", None)
-                    if callable(close):
-                        try:
-                            close()
-                        except BaseException as cleanup:
-                            add_failure_note(
-                                primary,
-                                "temporary publisher RGB conversion cleanup failed: "
-                                + failure_summary(cleanup),
-                            )
-                    raise
-                close = getattr(converted, "close", None)
-                if callable(close):
-                    close()
-                copied.flags.writeable = False
+                copied = copy_converted_rgb(
+                    frame,
+                    lambda image: np.array(image, dtype=np.uint8, order="C", copy=True),
+                )
             owned.append(copied)
         object.__setattr__(self, "frames", tuple(owned))
 

@@ -193,10 +193,6 @@ class K3VendorCacheReader:
         return result
 
 
-def create_k3_vendor_cache_reader(*, schema, options):
-    return K3VendorCacheReader(schema, layer_types=options["layer_types"])
-
-
 def create_k3_expanded_authoritative_adapter(*, offline_root, options):
     """Existing offline loader, unchanged publisher execution, concrete reader.
 

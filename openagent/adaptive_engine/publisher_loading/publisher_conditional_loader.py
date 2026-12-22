@@ -177,7 +177,7 @@ def load_publisher_conditional_decoder(
     # differs for FP8: those tensors retain the block-scale contract rather
     # than being silently treated as ordinary float32 conversion.
     from ..source_scope import (
-        require_source_inventory_admission,
+        require_floating_tensor_admission,
         source_family_for_identity,
     )
 
@@ -189,34 +189,13 @@ def load_publisher_conditional_decoder(
         if text_device is not None
         else "native"
     )
-    ordinary = {
-        name: record
-        for name, record in inventory.tensors.items()
-        if record.dtype in ("F32", "F16", "BF16")
-    }
-    fp8 = {
-        name: record
-        for name, record in inventory.tensors.items()
-        if record.dtype == "F8_E4M3"
-    }
-    if ordinary:
-        require_source_inventory_admission(
-            family=source_family,
-            model_type=family,
-            backend=backend,
-            arithmetic=arithmetic,
-            persisted_format="float32",
-            inventory=ordinary,
-        )
-    if fp8:
-        require_source_inventory_admission(
-            family=source_family,
-            model_type=family,
-            backend=backend,
-            arithmetic=arithmetic,
-            persisted_format="fp8-e4m3-b128-f32",
-            inventory=fp8,
-        )
+    require_floating_tensor_admission(
+        inventory.tensors,
+        family=source_family,
+        model_type=family,
+        backend=backend,
+        arithmetic=arithmetic,
+    )
     # Build the parsed component contract before consulting optional/MTP
     # ownership below. Keeping this here ensures direct publisher loader calls
     # cannot reach the auxiliary-bank decision with an uninitialized component

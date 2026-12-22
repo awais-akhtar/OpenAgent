@@ -82,7 +82,6 @@ class JITWeightPinner:
 
         # Pin queue (FIFO)
         self.pin_queue = []  # List[JITPinRequest]
-        self.pinning_in_progress = {}  # {expert_id: Future}
 
         # Metrics
         self.total_pins_requested = 0
@@ -338,8 +337,6 @@ class AdaptivePinBudget:
         self.min_free_memory_mb = min_free_memory_mb
 
         # Current state
-        self.current_ram_experts = 0
-        self.current_vram_experts = 0
 
         self._lock = threading.RLock()
 

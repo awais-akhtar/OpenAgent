@@ -494,14 +494,6 @@ class DistributedFailureRecovery:
             rec.failed = True
             rec.failure_reason = reason[:256]
 
-    def failed_ranks(self) -> List[int]:
-        with self._lock:
-            return [r for r, rec in self._records.items() if rec.failed]
-
-    def healthy_ranks(self) -> List[int]:
-        with self._lock:
-            return [r for r, rec in self._records.items() if not rec.failed]
-
     def recovery_plan(self) -> List[dict]:
         """Return per-rank recovery descriptors for failed ranks.
 
@@ -562,20 +554,6 @@ class DistributedFailureRecovery:
                         }
                     )
             return plan
-
-    def reset_failed(self, rank: int) -> None:
-        """Clear the failed flag after a successful replacement rank joins."""
-        if type(rank) is not int or not (0 <= rank < self._world_size):
-            raise ValueError(f"rank must be in [0, {self._world_size})")
-        with self._lock:
-            rec = self._records[rank]
-            rec.failed = False
-            rec.failure_reason = ""
-
-    def all_healthy(self) -> bool:
-        with self._lock:
-            return all(not rec.failed for rec in self._records.values())
-
 
 # ---------------------------------------------------------------------------
 # Integrated distributed session coordinator (rank 0 side)
@@ -645,21 +623,6 @@ class DistributedCoordinator:
             self._operation_sequence += 1
             return consensus
 
-    def complete_operation(self) -> RankSummary:
-        """Finalize the current operation; poison on consensus failure."""
-        with self._lock:
-            if self._active_consensus is None:
-                raise RuntimeError("no active operation to complete")
-            try:
-                self._active_consensus.require_preflight_agreement()
-                result = self._active_consensus.require_result_agreement()
-            except ConsensusError:
-                self._poisoned = True
-                self._active_consensus = None
-                raise
-            self._active_consensus = None
-            return result
-
     def abort_operation(self, reason: str = "aborted") -> None:
         """Discard only a provably pre-collective operation.
 
@@ -703,13 +666,6 @@ class DistributedCoordinator:
         cache_path: Optional[str] = None,
     ) -> None:
         self._health.update_committed(rank, position, history_digest, cache_path)
-
-    def shard_for_rank(self, rank: int) -> ExpertShardRange:
-        if type(rank) is not int or not (0 <= rank < self._world_size):
-            raise ValueError(
-                f"rank {rank} out of range for world_size {self._world_size}"
-            )
-        return self._layout[rank]
 
     def rank_for_expert(self, expert_id: int) -> int:
         return rank_for_expert(expert_id, self._layout)

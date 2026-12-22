@@ -6,5 +6,4 @@ export * from './endpoints/modelServing';
 export * from './endpoints/developer';
 export * from './endpoints/gallery';
 export * from './endpoints/personalOs';
-export * from './endpoints/account';
 export * from './endpoints/factProvenance';

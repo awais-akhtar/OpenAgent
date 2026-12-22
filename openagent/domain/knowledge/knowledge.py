@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from openagent.infrastructure.persistence.schema_columns import ensure_columns
+
 from collections import Counter
 import json
 import os
@@ -75,19 +77,6 @@ class KnowledgeEngine:
                     ON documents(project, created_at DESC);
                 """
             )
-            document_columns = {
-                str(row[1])
-                for row in connection.execute("PRAGMA table_info(documents)").fetchall()
-            }
-            for column in (
-                "owner TEXT NOT NULL DEFAULT ''",
-                # An archived source keeps its row and its text but is not indexed.
-                "archived INTEGER NOT NULL DEFAULT 0",
-                "archived_at TEXT NOT NULL DEFAULT ''",
-            ):
-                name = column.split(None, 1)[0]
-                if name not in document_columns:
-                    connection.execute(f"ALTER TABLE documents ADD COLUMN {column}")
             connection.executescript("""
 
                 CREATE TABLE IF NOT EXISTS archived_document_chunks (
@@ -189,16 +178,21 @@ class KnowledgeEngine:
                     ON document_tags(project, tag);
                 """)
             # Replays created before owner scoping lack the column.
-            replay_columns = {
-                str(row[1])
-                for row in connection.execute(
-                    "PRAGMA table_info(memory_replays)"
-                ).fetchall()
-            }
-            if "owner" not in replay_columns:
-                connection.execute(
-                    "ALTER TABLE memory_replays ADD COLUMN owner TEXT NOT NULL DEFAULT 'local'"
-                )
+            ensure_columns(
+                connection,
+                "documents",
+                {
+                    "owner": "TEXT NOT NULL DEFAULT ''",
+                    # An archived source keeps its row and its text but is not indexed.
+                    "archived": "INTEGER NOT NULL DEFAULT 0",
+                    "archived_at": "TEXT NOT NULL DEFAULT ''",
+                },
+            )
+            ensure_columns(
+                connection,
+                "memory_replays",
+                {"owner": "TEXT NOT NULL DEFAULT 'local'"},
+            )
             try:
                 connection.execute(
                     """

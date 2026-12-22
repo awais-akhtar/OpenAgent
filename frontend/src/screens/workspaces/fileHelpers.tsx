@@ -50,7 +50,7 @@ export function fileFormatLabel(doc: ApiRow): string {
   return (mimeShort || format).replace(/^application\./, '').slice(0, 12).toUpperCase();
 }
 
-export const LEGACY_OFFICE_EXTENSIONS = new Set(['.doc', '.ppt', '.xls']);
+const LEGACY_OFFICE_EXTENSIONS = new Set(['.doc', '.ppt', '.xls']);
 
 export function assertSupportedUpload(file: File): void {
   const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();

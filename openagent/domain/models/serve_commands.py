@@ -103,11 +103,9 @@ def admit_llama_command(command: list[str]) -> list[str]:
                         "--n_threads": "threads", "--n_batch": "batch"})
     values: dict[str, str] = {}
     index = 0
-    mmap = False
     while index < len(rest):
         flag, sep, inline = rest[index].partition("=")
         if flag == "--mmap" and not python_server and not sep:
-            mmap = True
             index += 1
             continue
         key = aliases.get(flag)

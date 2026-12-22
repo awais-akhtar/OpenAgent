@@ -5,56 +5,11 @@ state explicitly, and its generation entrypoint refuses placeholder inference.
 Production serving is exposed by the application routes and UniversalEngine.
 """
 
-from dataclasses import dataclass, asdict
 from typing import Dict, List, Optional
 import logging
 import time
 
 logger = logging.getLogger(__name__)
-
-
-# ============================================================================
-# A15.1: PerformanceMetrics — Track inference metrics
-# ============================================================================
-
-
-@dataclass
-class PerformanceMetrics:
-    """Performance metrics for one inference pass."""
-
-    session_id: str
-    model_family: str
-    backend: str  # 'arc_gpu', 'cpu'
-
-    # Timing (milliseconds)
-    forward_ms: float = 0.0
-    ttft_ms: float = 0.0  # Time to first token
-
-    # Throughput
-    tokens_generated: int = 0
-    tokens_per_second: float = 0.0
-
-    # Memory
-    peak_memory_mb: float = 0.0
-    cache_memory_mb: float = 0.0
-
-    # I/O
-    bytes_read: int = 0
-    disk_io_ms: float = 0.0
-
-    # Cache efficiency
-    cache_hit_rate: float = 0.0
-    prefetch_hit_rate: float = 0.0
-
-    # Placement
-    experts_in_vram: int = 0
-    experts_in_ram: int = 0
-    experts_on_disk: int = 0
-
-    timestamp: float = 0.0
-
-    def to_dict(self) -> Dict:
-        return asdict(self)
 
 
 class MetricsCollector:
@@ -63,14 +18,6 @@ class MetricsCollector:
     def __init__(self):
         self.metrics_history = []
         self.session_metrics = {}  # {session_id: [metrics]}
-
-    def record_metric(self, metrics: PerformanceMetrics):
-        """Record one inference metric."""
-        self.metrics_history.append(metrics)
-
-        if metrics.session_id not in self.session_metrics:
-            self.session_metrics[metrics.session_id] = []
-        self.session_metrics[metrics.session_id].append(metrics)
 
     def get_average_metrics(self, session_id: Optional[str] = None) -> Dict:
         """Get average metrics for a session or all."""
@@ -186,7 +133,6 @@ class AdaptiveEngineAPI:
 
     def __init__(self, metrics_collector: MetricsCollector = None):
         self.metrics = metrics_collector or MetricsCollector()
-        self.model_adapters = {}
 
     def get_placement(self) -> Dict:
         """Return an explicit empty observation until a production owner is attached."""
@@ -215,11 +161,6 @@ class AdaptiveEngineAPI:
             "avg_batch_size": None,
             "reason": "legacy A15 facade has no production learning-cache owner",
         }
-
-    def get_session_metrics(self, session_id: str) -> Dict:
-        """Metrics for a specific session."""
-        avg = self.metrics.get_average_metrics(session_id)
-        return avg or {"error": "Session not found"}
 
     def get_family_metrics(self, family: str) -> Dict:
         """Metrics for a model family."""

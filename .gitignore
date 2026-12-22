@@ -277,3 +277,20 @@ docs/archive/private/
 /openagent/adaptive_engine/PHASE_1_A10_CPU_CLOSURE.md
 /docs/engine/ENGINE_CODE_COMPLETION.md
 /docs/SOURCE_AUDIT_STATUS.md
+
+# Local-only working files that are never published
+/files/
+/PHASE_*
+/phase1_*
+/docs/MODERNIZATION_STATUS.md
+/docs/SOURCE_AUDIT_STATUS.md
+/docs/MODELS_PROVIDER_VALIDATION_CHECKLIST.md
+/docs/UI_COPY_DECISIONS.md
+/docs/ULTRA_MODEL_TESTING_PLAN.md
+/docs/VISUAL_ACCEPTANCE_PLAN.md
+/docs/BACKEND_FRONTEND_CANDIDATES_B01_B09.md
+/docs/DEVELOPER_BACKEND_CONTROLS_MAPPING.md
+*.local.md
+*.private.*
+.pytest-cache-*/
+.pytest-tmp-*/

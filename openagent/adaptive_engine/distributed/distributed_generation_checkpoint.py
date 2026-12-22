@@ -7,7 +7,7 @@ directories remain uncommitted; publication never selects a partial rank set.
 
 from dataclasses import asdict
 import hashlib
-from ..engine_checks import strict_json_loads
+from ..engine_checks import strict_json_loads, open_nofollow_readonly
 from ..engine_checks import canonical_json_bytes, write_all
 import os
 import stat
@@ -88,13 +88,7 @@ def read_manifest(path):
     before = path.stat()
     if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= 65536:
         raise ValueError("bounded regular distributed manifest required")
-    descriptor = os.open(
-        path,
-        os.O_RDONLY
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0),
-    )
+    descriptor = open_nofollow_readonly(path)
     try:
         opened = os.fstat(descriptor)
         if not stat.S_ISREG(opened.st_mode) or _file_stat_stamp(

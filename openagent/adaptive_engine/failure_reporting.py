@@ -54,6 +54,37 @@ def retain_cleanup_failure(primary, cleanup_callback, cleanup_failure, note):
     add_failure_note(primary, note + failure_summary(cleanup_failure))
 
 
+def close_owned(owned, label, primary):
+    """Close every non-None owned resource; report cleanup failures last.
+
+    The first cleanup failure is annotated with later ones. It is attached to
+    ``primary`` when a failure is already in flight, otherwise it is raised.
+    """
+    cleanup_error = None
+    for resource in owned:
+        if resource is None:
+            continue
+        try:
+            resource.close()
+        except BaseException as cleanup:
+            if cleanup_error is None:
+                cleanup_error = cleanup
+            else:
+                add_failure_note(
+                    cleanup_error,
+                    "additional "
+                    + label
+                    + " cleanup failed: "
+                    + failure_summary(cleanup),
+                )
+    if cleanup_error is not None:
+        if primary is None:
+            raise cleanup_error
+        add_failure_note(
+            primary, label + " cleanup failed: " + failure_summary(cleanup_error)
+        )
+
+
 def clear_failure_tracebacks(failure):
     """Release frame locals throughout an exception cause/context chain.
 

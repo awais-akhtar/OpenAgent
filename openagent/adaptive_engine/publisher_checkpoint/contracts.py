@@ -11,6 +11,39 @@ K3_INDEX = f"https://huggingface.co/moonshotai/Kimi-K3/blob/{K3_REVISION}/model.
 V41_SOURCE = f"https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/{V41_REVISION}/inference/model.py"
 V41_CONVERT = f"https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/{V41_REVISION}/model.safetensors.index.json"
 MX_SOURCE = "https://github.com/vllm-project/compressed-tensors/tree/main/src/compressed_tensors/compressors/mxfp4"
+K3_PROJECTION_NAMES = frozenset(
+    (
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "q_a_proj",
+        "q_b_proj",
+        "kv_a_proj_with_mqa",
+        "kv_b_proj",
+        "o_proj",
+        "f_a_proj",
+        "f_b_proj",
+        "b_proj",
+        "g_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj",
+        "w1",
+        "w2",
+        "w3",
+        "lm_head",
+    )
+)
+K3_MAPPED_PROJECTION_NAMES = frozenset(
+    (
+        "wqkv",
+        "wo",
+        "fc0",
+        "fc1",
+        "routed_expert_down_proj",
+        "routed_expert_up_proj",
+    )
+)
 K3_IGNORES = frozenset(
     (
         r"re:.*self_attn.*",

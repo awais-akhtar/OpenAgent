@@ -5,22 +5,19 @@ or kernel is imported. Decode uses FP32(q * float(d) + float(m)), q in [0,31].
 """
 
 import math
-from itertools import islice
 import struct
 
 import numpy as np
 
 from .expert_kernels import (
-    ExpertPayloadSource,
     KernelBackendInfo,
     KernelCapabilities,
     KernelEvidence,
     execute_single_token,
-    _finite_matrix,
-    _lease,
-    _validate_routes,
+    pack_expert_matrices,
+    _execute_direct_batch,
 )
-from .q5_0_expert import _positive, _detach_borrowed_frames
+from .q5_0_expert import _positive
 
 DTYPE = "q5_1"
 BLOCK_WIDTH = 32
@@ -111,14 +108,14 @@ def pack_matrix(matrix, *, block_count=64):
 
 
 def pack_expert(gate, up, down, *, block_count=64):
-    matrices = [np.asarray(matrix) for matrix in (gate, up, down)]
-    if matrices[0].ndim != 2:
-        raise ValueError("gate must be a matrix")
-    i, h = matrices[0].shape
-    expected = _shapes(h, i)
-    if any(matrix.shape != shape for matrix, shape in zip(matrices, expected)):
-        raise ValueError("expert projection shape mismatch")
-    return b"".join(pack_matrix(matrix, block_count=block_count) for matrix in matrices)
+    return pack_expert_matrices(
+        gate,
+        up,
+        down,
+        shape_factory=_shapes,
+        matrix_packer=pack_matrix,
+        block_count=block_count,
+    )
 
 
 def decode_expert(payload, hidden_size, intermediate_size):
@@ -267,44 +264,18 @@ class Q5_1ExpertBackend:
             raise MemoryError("Q5_1 activation scratch exceeds max_scratch_bytes")
         if dtype != DTYPE:
             raise ValueError("unsupported Q5_1 dtype")
-        if not isinstance(source, ExpertPayloadSource):
-            raise TypeError("source must implement acquire(key)")
-        vectors = np.ascontiguousarray(_finite_matrix(inputs, hidden_size))
-        routing = list(islice(iter(route_batch), len(vectors) + 1))
-        if len(routing) != len(vectors):
-            raise ValueError("one route list required per input row")
-        routing = [_validate_routes(routes, "routes") for routes in routing]
-        for routes in routing:
-            if any(weight > float(np.finfo(np.float32).max) for _, weight in routes):
-                raise ValueError("route weights must be representable as float32")
-        output = np.zeros_like(vectors)
-        if not len(vectors):
-            return output
-        activation = np.empty(intermediate_size, np.float32)
-        for row, routes in enumerate(routing):
-            for key, weight in routes:
-                failure = None
-                with _lease(source, key) as payload:
-                    if payload.nbytes != length:
-                        raise ValueError("Q5_1 payload size mismatch")
-                    try:
-                        with np.errstate(over="ignore", invalid="ignore"):
-                            status = self._run_expert(
-                                payload,
-                                vectors[row],
-                                hidden_size,
-                                intermediate_size,
-                                np.float32(weight),
-                                activation,
-                                output[row],
-                            )
-                    except BaseException as error:
-                        _detach_borrowed_frames(error)
-                        failure = error
-                if failure is not None:
-                    raise failure from None
-                if status == 1:
-                    raise ValueError("Q5_1 metadata must be finite")
-                if status != 0:
-                    raise ArithmeticError("Q5_1 computation produced non-finite output")
-        return output
+        return _execute_direct_batch(
+            source,
+            inputs,
+            route_batch,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            payload_bytes=length,
+            kernel=lambda payload, x, weight, activation, out: self._run_expert(
+                payload, x, hidden_size, intermediate_size, weight, activation, out
+            ),
+            size_error="Q5_1 payload size mismatch",
+            invalid={1: "Q5_1 metadata must be finite"},
+            nonfinite="Q5_1 computation produced non-finite output",
+            errstate={"over": "ignore", "invalid": "ignore"},
+        )

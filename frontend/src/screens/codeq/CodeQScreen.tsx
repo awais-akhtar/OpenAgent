@@ -9,7 +9,6 @@ import { orderTreeEntries, treeIndent } from './fileTree';
 import { CodeQLivePreview } from './CodeQLivePreview';
 import { codeQRunEventSummary } from './runEventSummary';
 import { codeQQueryKeys } from './queryKeys';
-export { codeQQueryKeys } from './queryKeys';
 import { handleTabListKeyDown, tabIndex } from '../../components/tabKeyboard';
 import '../../styles/workspace-visual-fixes.css';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';

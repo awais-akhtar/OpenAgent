@@ -96,15 +96,6 @@ def _np_fused_glm_forward(
 if _HAS_NUMBA:
 
     @nb.njit(cache=True, fastmath=True, parallel=False)
-    def _nb_silu(x: np.ndarray) -> np.ndarray:  # type: ignore[misc]
-        out = np.empty_like(x)
-        for i in range(x.shape[0]):
-            for j in range(x.shape[1]):
-                v = x[i, j]
-                out[i, j] = v / (1.0 + np.exp(-v))
-        return out
-
-    @nb.njit(cache=True, fastmath=True, parallel=False)
     def _nb_swiglu_forward(  # type: ignore[misc]
         hidden: np.ndarray,  # (B, D_model) float32
         gate_w: np.ndarray,  # (D_ff, D_model) float32
@@ -414,21 +405,9 @@ class Phase1DKernelDispatch:
         self._deepseek: Optional[DeepSeekMoEKernel] = None
         self._lock = threading.Lock()
 
-    def register_generic(self, k: SwiGLUKernel) -> None:
-        with self._lock:
-            self._generic = k
-
-    def register_glm(self, k: FusedGLMKernel) -> None:
-        with self._lock:
-            self._glm = k
-
     def register_qwen(self, k: QwenSharedKernel) -> None:
         with self._lock:
             self._qwen = k
-
-    def register_deepseek(self, k: DeepSeekMoEKernel) -> None:
-        with self._lock:
-            self._deepseek = k
 
     def forward(
         self, family: str, expert_id: str, hidden: np.ndarray, **kwargs: Any

@@ -27,10 +27,6 @@ class MappingReport:
     schedule: tuple
 
     @property
-    def mapping_complete(self):
-        return not self.unsupported
-
-    @property
     def inference_supported(self):
         return False
 

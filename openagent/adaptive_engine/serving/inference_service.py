@@ -93,8 +93,6 @@ class InferenceServiceConfig:
     enable_quantization: bool = False
     enable_tensor_parallel: bool = False
     enable_spec_tree: bool = False
-    tp_world_size: int = 1
-    quantization_dtype: str = "int8"
 
     # Session pool
     min_sessions: int = 2
@@ -314,17 +312,6 @@ class InferenceService:
 
     # ---- backend management -------------------------------------------------
 
-    def add_backend(self, instance_id: str, service: Any) -> None:
-        """Register an additional Phase 2 backend for load balancing."""
-        self._balancer.register_backend(instance_id, service)
-        self._telemetry.add_source(
-            f"backend_{instance_id}", getattr(service, "metrics", lambda: {})
-        )
-
-    def remove_backend(self, instance_id: str) -> None:
-        self._balancer.deregister_backend(instance_id)
-        self._telemetry.remove_source(f"backend_{instance_id}")
-
     # ---- telemetry ----------------------------------------------------------
 
     def metrics(self) -> dict:
@@ -335,11 +322,6 @@ class InferenceService:
             "queue": self._phase2.request_queue_metrics(),
             "telemetry": self._telemetry.metrics(),
         }
-
-    def prometheus_metrics(self) -> str:
-        """Render all metrics in Prometheus text format."""
-        self._telemetry.scrape_once()
-        return self._telemetry.prometheus_text()
 
     # ---- factory ------------------------------------------------------------
 

@@ -88,7 +88,7 @@ class TieredExpertStore:
             return
         try:
             if self.learning_cache_path.exists():
-                with open(self.learning_cache_path, "r") as f:
+                with open(self.learning_cache_path, "r", encoding="utf-8") as f:
                     self.learning_cache = json.load(f)
                 logger.info(f"Loaded learning cache: {len(self.learning_cache)} layers")
         except Exception as e:
@@ -170,15 +170,6 @@ class TieredExpertStore:
                 self.ram_hot_store.popitem(last=False)
             self.ram_hot_store[expert_id] = data
 
-    def get_from_ram(self, expert_id: str) -> Optional[bytes]:
-        """Retrieve expert from RAM if present."""
-        with self._lock:
-            if expert_id in self.ram_hot_store:
-                # Move to end (LRU)
-                self.ram_hot_store.move_to_end(expert_id)
-                return self.ram_hot_store[expert_id]
-            return None
-
     def save_learning_cache(self):
         """Persist routing history for next session."""
         if self.learning_cache_path is None:
@@ -186,7 +177,7 @@ class TieredExpertStore:
         with self._lock:
             try:
                 self.learning_cache_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(self.learning_cache_path, "w") as f:
+                with open(self.learning_cache_path, "w", encoding="utf-8") as f:
                     json.dump(self.learning_cache, f, indent=2)
                 logger.info(f"Saved learning cache to {self.learning_cache_path}")
             except Exception as e:
@@ -264,27 +255,6 @@ class UnifiedInferenceExecution:
             "does not execute model tensors; use AdaptiveExecutionEngine.open_universal_model()"
         )
 
-    def _deduplicate_routing(
-        self, routing_decisions: List[RoutingDecision]
-    ) -> Dict[int, List[str]]:
-        """
-        Batch-union optimization: deduplicate expert loads.
-
-        Input: routing decisions for each layer
-        Output: unique experts per layer (load each ONCE, not N times for batch)
-        """
-        unique_per_layer = {}
-        for decision in routing_decisions:
-            layer_id = decision.layer_id
-            if layer_id not in unique_per_layer:
-                unique_per_layer[layer_id] = []
-
-            for expert_id in decision.expert_ids:
-                if expert_id not in unique_per_layer[layer_id]:
-                    unique_per_layer[layer_id].append(expert_id)
-
-        return unique_per_layer
-
     def _compute_forward(
         self,
         placements: Dict[int, Dict[str, ExpertPlacement]],
@@ -307,13 +277,3 @@ class UnifiedInferenceExecution:
                 self.routing_history[layer_id][expert_id] = (
                     self.routing_history[layer_id].get(expert_id, 0) + 1
                 )
-
-    def save_routing_history(self):
-        """Save routing history to learning cache file."""
-        # Accumulate into the expert_store's cache under its string layer keys.
-        for layer_id, counts in self.routing_history.items():
-            stored = self.expert_store.learning_cache.setdefault(str(layer_id), {})
-            for expert_id, count in counts.items():
-                stored[expert_id] = stored.get(expert_id, 0) + count
-        self.routing_history = {}  # merged: a second save must not add it again
-        self.expert_store.save_learning_cache()

@@ -18,17 +18,13 @@ from dataclasses import dataclass
 import numpy as np
 
 from .expert_kernels import (
-    ExpertPayloadSource,
     KernelBackendInfo,
     KernelCapabilities,
     KernelEvidence,
     execute_single_token,
-    _finite_matrix,
-    _lease,
-    _validate_routes,
+    _execute_direct_batch,
 )
 from .lowbit_expert import _read_f32
-from .q5_0_expert import _detach_borrowed_frames
 from .q8_0_expert import _positive
 
 DTYPE = "e8-lattice-caller-v1"
@@ -383,52 +379,27 @@ class E8LatticeExpertBackend:
         length = payload_size(hidden_size, intermediate_size)
         if intermediate_size * 4 > self.max_scratch_bytes:
             raise MemoryError("E8 activation exceeds scratch budget")
-        if not isinstance(source, ExpertPayloadSource):
-            raise TypeError("source must implement acquire(key)")
-        vectors = np.ascontiguousarray(_finite_matrix(inputs, hidden_size))
-        routing = list(route_batch)
-        if len(routing) != len(vectors):
-            raise ValueError("one route list required per input row")
-        routing = [_validate_routes(row, "routes") for row in routing]
-        if any(
-            weight > float(np.finfo(np.float32).max)
-            for routes in routing
-            for _, weight in routes
-        ):
-            raise ValueError("route weight must be representable as float32")
-        output = np.zeros_like(vectors)
-        activation = np.empty(intermediate_size, np.float32)
-        for row, routes in enumerate(routing):
-            for key, coefficient in routes:
-                failure = None
-                with _lease(source, key) as payload:
-                    if payload.nbytes != length:
-                        raise ValueError("E8 payload size mismatch")
-                    raw = np.frombuffer(payload, np.uint8)
-                    try:
-                        with np.errstate(over="ignore", invalid="ignore"):
-                            status = executor(
-                                raw,
-                                vectors[row],
-                                hidden_size,
-                                intermediate_size,
-                                np.float32(coefficient),
-                                activation,
-                                output[row],
-                                self.contract.codebook,
-                                self.contract.transform,
-                            )
-                    except BaseException as error:
-                        _detach_borrowed_frames(error)
-                        failure = error
-                    finally:
-                        del raw
-                if failure is not None:
-                    raise failure from None
-                if status == 1:
-                    raise ValueError("E8 index or scale metadata is invalid")
-                if status:
-                    raise ArithmeticError(
-                        "E8 computation or decoded weight is non-finite"
-                    )
-        return output
+        return _execute_direct_batch(
+            source,
+            inputs,
+            route_batch,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            payload_bytes=length,
+            kernel=lambda raw, x, weight, activation, out: executor(
+                raw,
+                x,
+                hidden_size,
+                intermediate_size,
+                weight,
+                activation,
+                out,
+                self.contract.codebook,
+                self.contract.transform,
+            ),
+            size_error="E8 payload size mismatch",
+            invalid={1: "E8 index or scale metadata is invalid"},
+            nonfinite="E8 computation or decoded weight is non-finite",
+            raw=True,
+            errstate={"over": "ignore", "invalid": "ignore"},
+        )

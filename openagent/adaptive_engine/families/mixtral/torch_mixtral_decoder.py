@@ -4,7 +4,11 @@ from dataclasses import dataclass
 from contextlib import contextmanager
 import hashlib
 import importlib
-from ...engine_checks import canonical_json_bytes
+from ...engine_checks import (
+    admit_torch_device,
+    canonical_json_bytes,
+    require_explicit_device,
+)
 import math
 import threading
 from types import SimpleNamespace
@@ -187,12 +191,7 @@ class TorchMixtralDecoder(ExecutorCacheFileMixin):
             or not 1 <= max_snapshots <= 64
         ):
             raise ValueError("explicit decoder/snapshot admission required")
-        if type(device) is not str or (
-            device != "mps"
-            and device != "cuda"
-            and not (device.startswith("cuda:") and device[5:].isdigit())
-        ):
-            raise ValueError("explicit CUDA/HIP or Metal device required")
+        require_explicit_device(device, "explicit CUDA/HIP or Metal device required")
         self.max_bytes, self.max_snapshots = max_bytes, max_snapshots
         if type(max_attention_bytes) is not int or max_attention_bytes <= 0:
             raise ValueError("explicit device attention scratch budget required")
@@ -295,19 +294,7 @@ class TorchMixtralDecoder(ExecutorCacheFileMixin):
             digest.update(memoryview(value).cast("B"))
             admitted[name] = value
         torch = importlib.import_module("torch")
-        if device.startswith("cuda"):
-            if not torch.cuda.is_available():
-                raise RuntimeError("requested CUDA/HIP device unavailable")
-            index = (
-                int(device.split(":")[1])
-                if ":" in device
-                else torch.cuda.current_device()
-            )
-            if index >= torch.cuda.device_count():
-                raise ValueError("requested device index unavailable")
-            device = "cuda:" + str(index)
-        elif not torch.backends.mps.is_available():
-            raise RuntimeError("requested Metal device unavailable")
+        device = admit_torch_device(torch, device)
         self.torch, self.device = torch, device
         self.weights = {
             name: torch.tensor(value, device=device, dtype=torch.float32)

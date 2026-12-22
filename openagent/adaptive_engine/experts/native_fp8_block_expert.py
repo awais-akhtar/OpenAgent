@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from itertools import islice
 import numpy as np
 
 from .fp8_block_expert import (
@@ -13,17 +12,13 @@ from .fp8_block_expert import (
     _positive,
     payload_size,
     scratch_bytes,
-    _clear_failure,
 )
 from .expert_kernels import (
-    ExpertPayloadSource,
     KernelBackendInfo,
     KernelCapabilities,
     KernelEvidence,
     execute_single_token,
-    _finite_matrix,
-    _lease,
-    _validate_routes,
+    _execute_direct_batch,
 )
 
 try:
@@ -192,46 +187,18 @@ class NativeFP8BlockExpertBackend:
             raise ValueError("unsupported FP8 dtype")
         if scratch_bytes(hidden_size, intermediate_size) > self.max_scratch_bytes:
             raise MemoryError("FP8 activation scratch exceeds max_scratch_bytes")
-        if not isinstance(source, ExpertPayloadSource):
-            raise TypeError("source must implement acquire(key)")
-        batch = np.ascontiguousarray(_finite_matrix(inputs, hidden_size))
-        routes = list(islice(iter(route_batch), len(batch) + 1))
-        if len(routes) != len(batch):
-            raise ValueError("one route list is required per input row")
-        routes = [_validate_routes(row, "routes") for row in routes]
-        for assignments in routes:
-            for _, weight in assignments:
-                if weight > float(np.finfo(np.float32).max):
-                    raise ValueError("route weight must be representable as float32")
-        output = np.zeros_like(batch)
-        activation = np.empty(intermediate_size, np.float32)
-        expected = payload_size(hidden_size, intermediate_size)
-        for row, assignments in enumerate(routes):
-            for key, weight in assignments:
-                failure = None
-                with _lease(source, key) as payload:
-                    if payload.nbytes != expected:
-                        raise ValueError("FP8 payload size mismatch")
-                    raw = np.frombuffer(payload, np.uint8)
-                    try:
-                        status = _compiled_loop(
-                            raw,
-                            batch[row],
-                            np.float32(weight),
-                            hidden_size,
-                            intermediate_size,
-                            activation,
-                            output[row],
-                        )
-                    except BaseException as error:
-                        _clear_failure(error)
-                        failure = error
-                    finally:
-                        del raw
-                if failure is not None:
-                    raise failure from None
-                if status == 1:
-                    raise ValueError("FP8 codes and scales must be finite")
-                if status != 0:
-                    raise ArithmeticError("FP8 computation produced non-finite output")
-        return output
+        return _execute_direct_batch(
+            source,
+            inputs,
+            route_batch,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            payload_bytes=payload_size(hidden_size, intermediate_size),
+            kernel=lambda raw, x, weight, activation, out: _compiled_loop(
+                raw, x, weight, hidden_size, intermediate_size, activation, out
+            ),
+            size_error="FP8 payload size mismatch",
+            invalid={1: "FP8 codes and scales must be finite"},
+            nonfinite="FP8 computation produced non-finite output",
+            raw=True,
+        )

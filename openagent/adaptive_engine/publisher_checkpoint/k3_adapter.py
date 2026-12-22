@@ -7,7 +7,13 @@ from types import MappingProxyType
 
 import numpy as np
 
-from .contracts import K3_REVISION, UnsupportedContract, UnsupportedPublisherContract
+from .contracts import (
+    K3_MAPPED_PROJECTION_NAMES,
+    K3_PROJECTION_NAMES,
+    K3_REVISION,
+    UnsupportedContract,
+    UnsupportedPublisherContract,
+)
 from .storage import positive
 
 
@@ -248,27 +254,7 @@ def load_k3_projection_shard(
         "fp4",
     ):
         raise ValueError("explicit K3 projection bank format required")
-    allowed = {
-        "q_proj",
-        "k_proj",
-        "v_proj",
-        "q_a_proj",
-        "q_b_proj",
-        "kv_a_proj_with_mqa",
-        "kv_b_proj",
-        "o_proj",
-        "f_a_proj",
-        "f_b_proj",
-        "b_proj",
-        "g_proj",
-        "gate_proj",
-        "up_proj",
-        "down_proj",
-        "w1",
-        "w2",
-        "w3",
-        "lm_head",
-    }
+    allowed = K3_PROJECTION_NAMES
     if (
         not runtime_name.endswith(".weight")
         or runtime_name.split(".")[-2] not in allowed
@@ -419,41 +405,12 @@ def load_k3(
                 ),
             )
         )
-    allowed = {
-        "q_proj",
-        "k_proj",
-        "v_proj",
-        "q_a_proj",
-        "q_b_proj",
-        "kv_a_proj_with_mqa",
-        "kv_b_proj",
-        "o_proj",
-        "f_a_proj",
-        "f_b_proj",
-        "b_proj",
-        "g_proj",
-        "gate_proj",
-        "up_proj",
-        "down_proj",
-        "w1",
-        "w2",
-        "w3",
-        "lm_head",
-    }
-    skipped = set(sharded_projections)
-    allowed.update(
-        {
-            "wqkv",
-            "wo",
-            "fc0",
-            "fc1",
-            "0",
-            "2",
-            "embed_tokens",
-            "routed_expert_down_proj",
-            "routed_expert_up_proj",
-        }
+    allowed = (
+        K3_PROJECTION_NAMES
+        | K3_MAPPED_PROJECTION_NAMES
+        | {"0", "2", "embed_tokens"}
     )
+    skipped = set(sharded_projections)
     for name in skipped:
         if (
             name not in specs

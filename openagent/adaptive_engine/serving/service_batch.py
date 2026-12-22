@@ -347,16 +347,6 @@ class NativeServiceBatch:
 
         return load_batch_cache(self, session_ids, source, max_bytes=max_bytes)
 
-    def recover_cached_batch(self, source, *, max_bytes):
-        from ..recovery.batch_file_recovery import recover_batch_cache
-
-        return recover_batch_cache(self, source, max_bytes=max_bytes)
-
-    def evict_cached_batch(self, session_ids, destination, *, max_bytes):
-        from ..recovery.batch_file_recovery import evict_batch_cache
-
-        return evict_batch_cache(self, session_ids, destination, max_bytes=max_bytes)
-
     def close(self):
         with self._operation(closing=True):
             self.service.close()

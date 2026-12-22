@@ -137,7 +137,7 @@ class AffinityClusterMap:
                             self._cooccur[layer_id][e2][e1] += 1
                 # cross-layer successor links
                 if i + 1 < len(layer_traces):
-                    next_layer_id, next_experts = layer_traces[i + 1]
+                    _, next_experts = layer_traces[i + 1]
                     next_experts = list(dict.fromkeys(next_experts))
                     for e_cur in expert_ids:
                         for e_next in next_experts:

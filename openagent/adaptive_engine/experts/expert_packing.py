@@ -14,7 +14,7 @@ from uuid import uuid4
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable, Mapping
 
-from .expert_runtime import ExpertLayer, SparseExpertManifest
+from .expert_runtime import PACKED_EXPERT_DTYPES, ExpertLayer, SparseExpertManifest
 from .expert_store import ExpertRegion
 from ..failure_reporting import add_failure_note, failure_summary
 from ..recovery.session_recovery import _file_stat_stamp
@@ -232,24 +232,7 @@ def pack_safetensors_directory_int8(
 
     if type(max_conversion_bytes) is not int or max_conversion_bytes <= 0:
         raise ValueError("positive expert conversion working-memory limit required")
-    if dtype not in {
-        "float32",
-        "int8-row",
-        "int2-row",
-        "int3-grouped-g64",
-        "int4-row",
-        "int4-grouped-g64",
-        "mxfp4-e2m1-g32-ue8m0",
-        "q8_0",
-        "q8_1",
-        "q4_0",
-        "q4_1",
-        "q5_0",
-        "q5_1",
-        "fp8-e4m3-b128-f32",
-        "e8-lattice-caller-v1",
-        "iq3-format6-98-v1",
-    }:
+    if dtype not in PACKED_EXPERT_DTYPES:
         raise ValueError("unsupported expert packing dtype")
     if dtype == "e8-lattice-caller-v1":
         from .e8_lattice_expert import LatticeContract

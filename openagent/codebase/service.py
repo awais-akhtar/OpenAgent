@@ -54,6 +54,7 @@ from .generation_budget import (
     _codeq_context_chars,
 )
 
+from openagent.infrastructure.persistence.schema_columns import ensure_columns
 from openagent.infrastructure.persistence.owner_space import carry_account
 from ..model_gateway import (
     ModelGateway,
@@ -461,56 +462,23 @@ class CodebaseService:
                 );
                 """
             )
-            task_columns = {
-                row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(codebase_tasks)"
-                ).fetchall()
-            }
-            if "attempt_count" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0"
-                )
-            if "retry_count" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0"
-                )
-            if "invalid_action_attempts" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN invalid_action_attempts INTEGER NOT NULL DEFAULT 0"
-                )
-            if "done_predicates_json" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN done_predicates_json TEXT NOT NULL DEFAULT '[]'"
-                )
-            if "code_node_ids_json" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN code_node_ids_json TEXT NOT NULL DEFAULT '[]'"
-                )
-            if "checkpoint_snapshot_id" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN checkpoint_snapshot_id TEXT NOT NULL DEFAULT ''"
-                )
-            if "checkpoint_code_paths_json" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN checkpoint_code_paths_json TEXT NOT NULL DEFAULT '[]'"
-                )
-            if "checkpoint_task_ids_json" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN checkpoint_task_ids_json TEXT NOT NULL DEFAULT '[]'"
-                )
-            if "declared_files_json" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN declared_files_json TEXT NOT NULL DEFAULT '[]'"
-                )
-            if "code_paths_json" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN code_paths_json TEXT NOT NULL DEFAULT '[]'"
-                )
-            if "criterion_ids_json" not in task_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_tasks ADD COLUMN criterion_ids_json TEXT NOT NULL DEFAULT '[]'"
-                )
+            ensure_columns(
+                connection,
+                "codebase_tasks",
+                {
+                    "attempt_count": "INTEGER NOT NULL DEFAULT 0",
+                    "retry_count": "INTEGER NOT NULL DEFAULT 0",
+                    "invalid_action_attempts": "INTEGER NOT NULL DEFAULT 0",
+                    "done_predicates_json": "TEXT NOT NULL DEFAULT '[]'",
+                    "code_node_ids_json": "TEXT NOT NULL DEFAULT '[]'",
+                    "checkpoint_snapshot_id": "TEXT NOT NULL DEFAULT ''",
+                    "checkpoint_code_paths_json": "TEXT NOT NULL DEFAULT '[]'",
+                    "checkpoint_task_ids_json": "TEXT NOT NULL DEFAULT '[]'",
+                    "declared_files_json": "TEXT NOT NULL DEFAULT '[]'",
+                    "code_paths_json": "TEXT NOT NULL DEFAULT '[]'",
+                    "criterion_ids_json": "TEXT NOT NULL DEFAULT '[]'",
+                },
+            )
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS codebase_evidence_links ("
                 "id TEXT PRIMARY KEY, run_id TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', "
@@ -520,70 +488,40 @@ class CodebaseService:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_codebase_evidence_links_run ON codebase_evidence_links(run_id, source_kind)"
             )
-            test_columns = {
-                row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(codebase_test_runs)"
-                ).fetchall()
-            }
-            if "source_fingerprint" not in test_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_test_runs ADD COLUMN source_fingerprint TEXT NOT NULL DEFAULT ''"
-                )
-            if "task_ids_json" not in test_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_test_runs ADD COLUMN task_ids_json TEXT NOT NULL DEFAULT '[]'"
-                )
-            columns = {
-                row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(codebase_runs)"
-                ).fetchall()
-            }
-            if "role_models_json" not in columns:
-                connection.execute(
-                    "ALTER TABLE codebase_runs ADD COLUMN role_models_json TEXT NOT NULL DEFAULT '{}'"
-                )
-            if "goal_id" not in columns:
-                connection.execute(
-                    "ALTER TABLE codebase_runs ADD COLUMN goal_id TEXT NOT NULL DEFAULT ''"
-                )
-            if "worker_pid" not in columns:
-                connection.execute(
-                    "ALTER TABLE codebase_runs ADD COLUMN worker_pid INTEGER NOT NULL DEFAULT 0"
-                )
-            goal_columns = {
-                row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(codebase_goals)"
-                ).fetchall()
-            }
-            if "milestones_json" not in goal_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_goals ADD COLUMN milestones_json TEXT NOT NULL DEFAULT '[]'"
-                )
-            if "revision" not in goal_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_goals ADD COLUMN revision INTEGER NOT NULL DEFAULT 1"
-                )
-            criterion_columns = {
-                row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(codebase_goal_criteria)"
-                ).fetchall()
-            }
-            if "milestone_id" not in criterion_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_goal_criteria ADD COLUMN milestone_id TEXT NOT NULL DEFAULT ''"
-                )
-            if "linked_task_ids_json" not in criterion_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_goal_criteria ADD COLUMN linked_task_ids_json TEXT NOT NULL DEFAULT '[]'"
-                )
-            if "evidence_ids_json" not in criterion_columns:
-                connection.execute(
-                    "ALTER TABLE codebase_goal_criteria ADD COLUMN evidence_ids_json TEXT NOT NULL DEFAULT '[]'"
-                )
+            ensure_columns(
+                connection,
+                "codebase_test_runs",
+                {
+                    "source_fingerprint": "TEXT NOT NULL DEFAULT ''",
+                    "task_ids_json": "TEXT NOT NULL DEFAULT '[]'",
+                },
+            )
+            ensure_columns(
+                connection,
+                "codebase_runs",
+                {
+                    "role_models_json": "TEXT NOT NULL DEFAULT '{}'",
+                    "goal_id": "TEXT NOT NULL DEFAULT ''",
+                    "worker_pid": "INTEGER NOT NULL DEFAULT 0",
+                },
+            )
+            ensure_columns(
+                connection,
+                "codebase_goals",
+                {
+                    "milestones_json": "TEXT NOT NULL DEFAULT '[]'",
+                    "revision": "INTEGER NOT NULL DEFAULT 1",
+                },
+            )
+            ensure_columns(
+                connection,
+                "codebase_goal_criteria",
+                {
+                    "milestone_id": "TEXT NOT NULL DEFAULT ''",
+                    "linked_task_ids_json": "TEXT NOT NULL DEFAULT '[]'",
+                    "evidence_ids_json": "TEXT NOT NULL DEFAULT '[]'",
+                },
+            )
             # Existing experimental goal rows predate explicit milestone
             # records. Preserve their criteria and attach them to a truthful
             # structural milestone during this additive migration.

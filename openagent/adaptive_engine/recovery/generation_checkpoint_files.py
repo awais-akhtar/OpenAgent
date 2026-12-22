@@ -19,7 +19,7 @@ import threading
 from .cache_file_recovery import _DigestWriter, _StableReader, _stamp
 from ..checkpoint_recovery import _destination_lock, _sync_directory
 from .session_recovery import _path
-from ..engine_checks import write_all
+from ..engine_checks import write_all, open_nofollow_readonly
 from ..residency.owned_file_descriptor import close_after_failure, fdopen_owned
 from ..failure_reporting import (
     add_failure_note,
@@ -180,13 +180,7 @@ class AtomicGenerationCheckpoint:
                 raise RuntimeError("checkpoint store is closed")
             with _destination_lock(self.path):
                 path = _path(self.path)
-                descriptor = os.open(
-                    path,
-                    os.O_RDONLY
-                    | getattr(os, "O_BINARY", 0)
-                    | getattr(os, "O_NOFOLLOW", 0)
-                    | getattr(os, "O_NONBLOCK", 0),
-                )
+                descriptor = open_nofollow_readonly(path)
                 try:
                     info = os.fstat(descriptor)
                     if (

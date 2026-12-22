@@ -182,24 +182,13 @@ class NativePublisherProvider(BaseProvider):
             # V4.1 consumes three independently encoded local banks; all are
             # required by its ordinary service factory. Gate each row before
             # artifact fingerprinting or warm-session reuse.
-            from ..source_scope import require_source_matrix_admission
+            from ..source_scope import require_v41_source_bank_admission
 
-            backend = (
-                "device" if getattr(args, "device", None) is not None else "native"
-            )
-            for source_format, persisted_format in (
-                ("BF16", "bf16"),
-                ("FP8", "fp8"),
-                ("FP4", "fp4"),
-            ):
-                require_source_matrix_admission(
-                    family="deepseek-v41",
-                    model_type="deepseek_v41",
-                    backend=backend,
-                    arithmetic="publisher-bf16-fp8-fp4",
-                    source_format=source_format,
-                    persisted_format=persisted_format,
+            require_v41_source_bank_admission(
+                backend=(
+                    "device" if getattr(args, "device", None) is not None else "native"
                 )
+            )
         source_family = {
             "mixtral": "mixtral",
             "qwen3_5_moe_text": "qwen35",
@@ -1732,27 +1721,6 @@ class NativePublisherProvider(BaseProvider):
                 label + " must be valid UTF-8 text"
             ) from error
 
-    def complete_media(
-        self,
-        messages,
-        media_items,
-        *,
-        model=None,
-        max_output_tokens=None,
-        stop_prefixes=(),
-        cancelled=None,
-    ):
-        items, _ = self._validate_decoded_media(media_items, max_output_tokens)
-        items = self._freeze_decoded_media(items, cancelled=cancelled)
-        return self._run(
-            messages,
-            model=model,
-            media_items=items,
-            max_output_tokens=max_output_tokens,
-            stop_prefixes=stop_prefixes,
-            cancelled=cancelled,
-        )
-
     def stream_complete_media(
         self,
         messages,
@@ -1786,7 +1754,7 @@ class NativePublisherProvider(BaseProvider):
         """Detach asynchronous worker inputs, checking cancellation between copy chunks."""
         import numpy as np
         from ..k3_execution.video_input import K3VideoInput
-        from .publisher_media_inputs import PublisherVideoInput
+        from .publisher_media_inputs import PublisherVideoInput, copy_converted_rgb
 
         if cancelled is not None and not callable(cancelled):
             raise ProviderConfigurationError(
@@ -1824,28 +1792,14 @@ class NativePublisherProvider(BaseProvider):
                 boundary()
                 copied.flags.writeable = False
                 return copied
-            converted = frame.convert("RGB")
-            try:
+
+            def rgb_copy(image):
                 boundary()
-                copied = np.asarray(converted, dtype=np.uint8, order="C").copy()
+                copied = np.asarray(image, dtype=np.uint8, order="C").copy()
                 boundary()
-            except BaseException as primary:
-                close = getattr(converted, "close", None)
-                if callable(close):
-                    try:
-                        close()
-                    except BaseException as cleanup:
-                        add_failure_note(
-                            primary,
-                            "temporary publisher RGB conversion cleanup failed: "
-                            + failure_summary(cleanup),
-                        )
-                raise
-            close = getattr(converted, "close", None)
-            if callable(close):
-                close()
-            copied.flags.writeable = False
-            return copied
+                return copied
+
+            return copy_converted_rgb(frame, rgb_copy)
 
         result = []
         for item in items:

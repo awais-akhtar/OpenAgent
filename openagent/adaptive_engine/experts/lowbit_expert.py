@@ -5,23 +5,18 @@ Codes are little-endian bit streams within each row; scales follow all codes.
 """
 
 import math
-from itertools import islice
 
 import numpy as np
 
 from .expert_kernels import (
-    ExpertPayloadSource,
     KernelBackendInfo,
     KernelCapabilities,
     KernelEvidence,
     execute_single_token,
-    _finite_matrix,
-    _lease,
-    _validate_routes,
+    _execute_direct_batch,
     expert_matrix_shapes as _shapes,
     require_positive_int as _positive,
 )
-from .q5_0_expert import _detach_borrowed_frames
 
 INT2 = "int2-row"
 INT3 = "int3-grouped-g64"
@@ -276,54 +271,27 @@ class LowBitExpertBackend:
         length = payload_size(hidden_size, intermediate_size, dtype=dtype)
         if intermediate_size * 4 > self.max_scratch_bytes:
             raise MemoryError("activation exceeds scratch budget")
-        if not isinstance(source, ExpertPayloadSource):
-            raise TypeError("source must implement acquire(key)")
-        vectors = np.ascontiguousarray(_finite_matrix(inputs, hidden_size))
-        routing = list(islice(iter(route_batch), len(vectors) + 1))
-        if len(routing) != len(vectors):
-            raise ValueError("one route list required per input row")
-        routing = [_validate_routes(row, "routes") for row in routing]
-        if any(
-            weight > float(np.finfo(np.float32).max)
-            for routes in routing
-            for _, weight in routes
-        ):
-            raise ValueError("route weight must be representable as float32")
-        output = np.zeros_like(vectors)
-        activation = np.empty(intermediate_size, np.float32)
-        for row, routes in enumerate(routing):
-            for key, weight in routes:
-                failure = None
-                with _lease(source, key) as payload:
-                    if payload.nbytes != length:
-                        raise ValueError("low-bit payload size mismatch")
-                    raw = np.frombuffer(payload, np.uint8)
-                    try:
-                        with np.errstate(over="ignore", invalid="ignore"):
-                            status = self._run(
-                                raw,
-                                vectors[row],
-                                hidden_size,
-                                intermediate_size,
-                                self.bits,
-                                self.group,
-                                np.float32(weight),
-                                activation,
-                                output[row],
-                            )
-                    except BaseException as error:
-                        _detach_borrowed_frames(error)
-                        failure = error
-                    finally:
-                        del raw
-                if failure is not None:
-                    raise failure from None
-                if status == 1:
-                    raise ValueError("scales must be finite")
-                if status == 3:
-                    raise ValueError("row padding must be zero")
-                if status:
-                    raise ArithmeticError(
-                        "low-bit computation produced non-finite output"
-                    )
-        return output
+        return _execute_direct_batch(
+            source,
+            inputs,
+            route_batch,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            payload_bytes=length,
+            kernel=lambda raw, x, weight, activation, out: self._run(
+                raw,
+                x,
+                hidden_size,
+                intermediate_size,
+                self.bits,
+                self.group,
+                weight,
+                activation,
+                out,
+            ),
+            size_error="low-bit payload size mismatch",
+            invalid={1: "scales must be finite", 3: "row padding must be zero"},
+            nonfinite="low-bit computation produced non-finite output",
+            raw=True,
+            errstate={"over": "ignore", "invalid": "ignore"},
+        )

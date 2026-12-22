@@ -129,6 +129,14 @@ def _failure_type_name(error):
     return name
 
 
+def _failure_message(error):
+    """Agreement text for a rank-local failure, marking cooperative interruptions."""
+    name = _failure_type_name(error)
+    if isinstance(error, (InterruptedError, KeyboardInterrupt)):
+        name += ": cooperative interruption"
+    return name
+
+
 @dataclass(frozen=True)
 class ProjectionShard:
     name: str
@@ -622,12 +630,7 @@ class TensorParallelProjections:
                 # still join the stage agreement. Letting it escape here can
                 # strand peers in the control collective that closes this
                 # local staging boundary.
-                name = _failure_type_name(failure)
-                error = (
-                    name + ": cooperative interruption"
-                    if isinstance(failure, (InterruptedError, KeyboardInterrupt))
-                    else name
-                )
+                error = _failure_message(failure)
             try:
                 self._agree(descriptor, error)
             except BaseException:
@@ -693,9 +696,7 @@ class TensorParallelProjections:
                     self.device.type,
                 )
             except BaseException as failure:
-                error = _failure_type_name(failure)
-                if isinstance(failure, (InterruptedError, KeyboardInterrupt)):
-                    error += ": cooperative interruption"
+                error = _failure_message(failure)
             self._agree(descriptor, error)
             # Fingerprint serialization allocates a temporary byte view and
             # the receive list. Agree on those local preparations before any
@@ -787,9 +788,7 @@ class TensorParallelProjections:
                     self._observation_policy(),
                 )
             except BaseException as failure:
-                error = _failure_type_name(failure)
-                if isinstance(failure, (InterruptedError, KeyboardInterrupt)):
-                    error += ": cooperative interruption"
+                error = _failure_message(failure)
             # Never serialize an unadmitted caller object in the cross-rank
             # agreement record. In particular, array-like identifiers can
             # make tuple equality raise during rank schedule comparison.
@@ -939,9 +938,7 @@ class TensorParallelProjections:
                     self._observation_policy(),
                 )
             except BaseException as failure:
-                error = _failure_type_name(failure)
-                if isinstance(failure, (InterruptedError, KeyboardInterrupt)):
-                    error += ": cooperative interruption"
+                error = _failure_message(failure)
             if descriptor is None:
                 observed_shape = (
                     observed.shape if type(observed) is np.ndarray else None

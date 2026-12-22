@@ -1129,6 +1129,33 @@ MIGRATIONS: tuple[Migration, ...] = (
 )""",
         ),
     ),
+    Migration(
+        50,
+        "bind-documents-and-media-assets-to-owner",
+        (
+            # documents is normally created lazily by the knowledge engine;
+            # create it first so the owner column can be added on a fresh DB.
+            """CREATE TABLE IF NOT EXISTS documents (
+ id TEXT PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL,
+ source_path TEXT NOT NULL DEFAULT '', content_hash TEXT NOT NULL,
+ metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
+)""",
+        ),
+        add_columns=(
+            AddColumn("documents", "owner TEXT NOT NULL DEFAULT ''"),
+            AddColumn("documents", "archived INTEGER NOT NULL DEFAULT 0"),
+            AddColumn("documents", "archived_at TEXT NOT NULL DEFAULT ''"),
+            AddColumn("media_assets", "owner TEXT NOT NULL DEFAULT ''"),
+        ),
+    ),
+    Migration(
+        51,
+        "index-documents-and-media-assets-by-owner",
+        (
+            "CREATE INDEX IF NOT EXISTS idx_documents_project_owner ON documents(project, owner)",
+            "CREATE INDEX IF NOT EXISTS idx_media_assets_project_owner ON media_assets(project, owner)",
+        ),
+    ),
 )
 
 

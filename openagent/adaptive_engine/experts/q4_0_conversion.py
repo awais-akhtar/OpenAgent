@@ -10,30 +10,35 @@ import tempfile
 import numpy as np
 
 from .expert_store import ExpertRegion
-from .q4_0_expert import DTYPE, _positive, _shapes, pack_expert, payload_size
+from . import q4_0_expert
+from .q4_0_expert import _positive
 
 
 @dataclass(frozen=True)
-class Q4_0ConversionResult:
+class Q4ConversionResult:
     """Container metadata for the parent to adapt to its shared manifest."""
 
     path: Path
     hidden_size: int
     intermediate_size: int
     regions: Mapping[str, ExpertRegion]
-    dtype: str = DTYPE
+    dtype: str
     activation: str = "swiglu"
 
 
-def convert_experts(experts, output, *, hidden_size, intermediate_size, block_count=64):
+def publish_experts(
+    codec, experts, output, *, hidden_size, intermediate_size, block_count=64
+):
     """Publish consecutive hashed experts without overwriting an existing file.
 
-    Uses a same-directory temporary and exclusive hard-link publication. Failure
-    removes the temporary and leaves no partial destination. Caller supplies
-    model/layer identity separately when adapting to SparseExpertManifest.
+    ``codec`` is a Q4_x expert module (``DTYPE``, ``_shapes``, ``payload_size``,
+    ``pack_expert``). Uses a same-directory temporary and exclusive hard-link
+    publication. Failure removes the temporary and leaves no partial destination.
+    Caller supplies model/layer identity separately when adapting to
+    SparseExpertManifest.
     """
-    shapes = _shapes(hidden_size, intermediate_size)
-    size = payload_size(hidden_size, intermediate_size)
+    shapes = codec._shapes(hidden_size, intermediate_size)
+    size = codec.payload_size(hidden_size, intermediate_size)
     _positive(block_count, "block_count")
     if not isinstance(experts, Mapping) or not experts:
         raise ValueError("experts must be a non-empty mapping")
@@ -48,7 +53,7 @@ def convert_experts(experts, output, *, hidden_size, intermediate_size, block_co
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(
-            dir=target.parent, prefix=".q4_0-", delete=False
+            dir=target.parent, prefix=f".{codec.DTYPE}-", delete=False
         ) as stream:
             temporary = Path(stream.name)
             for key, triple in experts.items():
@@ -56,7 +61,7 @@ def convert_experts(experts, output, *, hidden_size, intermediate_size, block_co
                     raise ValueError("each expert requires gate, up, down")
                 if any(np.shape(a) != shape for a, shape in zip(triple, shapes)):
                     raise ValueError("expert projection shape mismatch")
-                blob = pack_expert(*triple, block_count=block_count)
+                blob = codec.pack_expert(*triple, block_count=block_count)
                 regions[key] = ExpertRegion(
                     target.name, stream.tell(), size, hashlib.sha256(blob).hexdigest()
                 )
@@ -65,7 +70,9 @@ def convert_experts(experts, output, *, hidden_size, intermediate_size, block_co
                 del blob
             stream.flush()
             os.fsync(stream.fileno())
-        result = Q4_0ConversionResult(target, hidden_size, intermediate_size, regions)
+        result = Q4ConversionResult(
+            target, hidden_size, intermediate_size, regions, codec.DTYPE
+        )
         os.link(temporary, target)
     except BaseException as primary:
         if temporary is not None:
@@ -73,7 +80,8 @@ def convert_experts(experts, output, *, hidden_size, intermediate_size, block_co
                 temporary.unlink(missing_ok=True)
             except BaseException as cleanup:
                 primary.add_note(
-                    "Q4_0 conversion temporary cleanup pending: " + repr(cleanup)
+                    f"{codec.DTYPE.upper()} conversion temporary cleanup pending: "
+                    + repr(cleanup)
                 )
         raise
     else:
@@ -83,3 +91,15 @@ def convert_experts(experts, output, *, hidden_size, intermediate_size, block_co
         if temporary is not None:
             temporary.unlink(missing_ok=True)
         return result
+
+
+def convert_experts(experts, output, *, hidden_size, intermediate_size, block_count=64):
+    """Publish Q4_0 experts; see ``publish_experts``."""
+    return publish_experts(
+        q4_0_expert,
+        experts,
+        output,
+        hidden_size=hidden_size,
+        intermediate_size=intermediate_size,
+        block_count=block_count,
+    )

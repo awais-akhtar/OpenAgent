@@ -14,8 +14,6 @@ from typing import Any, Iterable
 
 class MemoryTier(StrEnum):
     ACCELERATOR = "accelerator"
-    SHARED_RAM = "shared_ram"
-    PAGEABLE_RAM = "pageable_ram"
     STORAGE = "storage"
 
 

@@ -635,18 +635,6 @@ def capture_glm5_publisher_route(
                 )
 
 
-def _load_native_reference_weights(checkpoint, max_weight_bytes, context_tokens):
-    from ..native_ops.native_checkpoint import read_native_text_checkpoint
-
-    return read_native_text_checkpoint(
-        checkpoint,
-        model_type="glm5_next_text",
-        max_weight_bytes=max_weight_bytes,
-        context_tokens=context_tokens,
-        source_backend="device",
-    )
-
-
 def _media_kwargs(media):
     return {
         name: media[name]

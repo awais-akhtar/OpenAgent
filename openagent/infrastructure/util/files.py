@@ -250,3 +250,12 @@ def prune_files(
         else:
             total += size
     return deleted
+
+
+def file_stamp(info: os.stat_result, *, with_ctime: bool = False) -> tuple[int, ...]:
+    """Identity of a file from its ``stat`` result, to detect it changing between reads.
+
+    ``(device, inode, size, mtime_ns)``, plus ``ctime_ns`` when ``with_ctime`` is set.
+    """
+    stamp = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    return stamp + (info.st_ctime_ns,) if with_ctime else stamp

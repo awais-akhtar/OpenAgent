@@ -293,14 +293,6 @@ class VectorEmbeddingsService:
         self.spaces_used.add(space)
         return {"embedding": embedding, "embedding_space": space, "fallback": fallback}
 
-    def embed_batch(self, texts: list[str]) -> list[list[float]]:
-        """Embed a batch, one text at a time via embed_text.
-
-        Not strict: when real inference fails, embed_text falls back to local
-        hash vectors tagged fallback and the batch still returns a vector for
-        every text; it does not raise."""
-        return [self.embed_text(text) for text in texts]
-
     def similarity(self, embedding1: list[float], embedding2: list[float]) -> float:
         return cosine_similarity(embedding1, embedding2)
 

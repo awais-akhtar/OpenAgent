@@ -35,7 +35,6 @@ from openagent.infrastructure.util.limits import (
 )
 
 
-RISK = {"automatic": 0, "sandbox": 1, "approval": 2, "denied": 3}
 DENIED_COMMANDS = {
     "format",
     "mkfs",

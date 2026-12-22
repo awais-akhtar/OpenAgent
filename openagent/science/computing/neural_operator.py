@@ -11,18 +11,8 @@ implement those algorithms.
 from __future__ import annotations
 
 import math
-from typing import Any, Protocol, Sequence
+from typing import Any, Sequence
 from openagent.infrastructure.util.numbers import bounded_int
-
-
-class NeuralOperator(Protocol):
-    family: str
-
-    def fit(
-        self, inputs: Sequence[Sequence[float]], outputs: Sequence[Sequence[float]]
-    ) -> dict[str, Any]: ...
-
-    def predict(self, inputs: Sequence[float]) -> list[float]: ...
 
 
 class OperatorLearningBaseline:

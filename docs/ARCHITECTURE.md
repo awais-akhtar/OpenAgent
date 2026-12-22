@@ -1,6 +1,6 @@
 # Architecture
 
-OpenAgent is a local service with a React front end. This page describes the layers of the Python core, what each one owns, and where data may cross the machine boundary. Component pages under `docs/` give the detail.
+OpenAgent is a local service with a React front end. This page describes the layers of the Python core, what each one owns, and where data may cross the machine boundary. Component pages under `docs/` have the detail.
 
 ```mermaid
 flowchart TB

@@ -130,21 +130,9 @@ def create_olmoe_native_adapter(*, offline_root, options):
     if type(pins) is not list:
         raise ValueError("runner-supplied complete OLMoE artifact pins required")
     metadata = dict(options.get("metadata", {}))
-    required = {
-        "model_type",
-        "revision",
-        "config_sha256",
-        "weights_sha256",
-        "tokenizer_sha256",
-        "vocabulary_size",
-        "num_layers",
-        "dtype",
-        "implementation",
-        "implementation_revision",
-        "device",
-        "dependencies",
-        "cache_schema",
-    }
+    from .runner import REQUIRED_ADAPTER_METADATA
+
+    required = set(REQUIRED_ADAPTER_METADATA)
     if (
         not required.issubset(metadata)
         or metadata["model_type"] != "olmoe"

@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 # ---------------------------------------------------------------------------
@@ -102,51 +102,6 @@ class HardwareCapabilities:
         if self.has_npu:
             return "native"  # NPU path still uses native executor
         return "native"
-
-    def summary_dict(self) -> Dict[str, Any]:
-        return {
-            "platform": self.platform_os,
-            "python": self.python_version,
-            "cpu": {
-                "name": self.cpu.name,
-                "physical_cores": self.cpu.physical_cores,
-                "logical_cores": self.cpu.logical_cores,
-                "avx512": self.cpu.avx512,
-                "amx": self.cpu.amx,
-                "neon": self.cpu.neon,
-                "clock_mhz": self.cpu.clock_mhz,
-            },
-            "cuda": [
-                {
-                    "index": d.index,
-                    "name": d.name,
-                    "vram_gb": round(d.vram_bytes / 2**30, 2),
-                    "compute_capability": d.compute_capability,
-                    "driver": d.driver_version,
-                }
-                for d in self.cuda_devices
-            ],
-            "intel_gpus": [
-                {
-                    "name": g.name,
-                    "arc": g.arc_family,
-                    "vram_gb": round(g.vram_bytes / 2**30, 2),
-                    "openvino_id": g.openvino_device_id,
-                }
-                for g in self.intel_gpus
-            ],
-            "npus": [
-                {"name": n.name, "kind": n.kind, "tops": n.tops_estimate}
-                for n in self.npus
-            ],
-            "openvino": {
-                "available": self.openvino_available,
-                "devices": self.openvino_devices,
-            },
-            "best_placement": self.best_placement,
-            "errors": self.errors,
-        }
-
 
 # ---------------------------------------------------------------------------
 # Discovery helpers

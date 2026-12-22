@@ -32,6 +32,7 @@ import numpy as np
 from .expert_kernels import (
     ExpertPayloadSource,
     execute_single_token,
+    pack_expert_matrices,
     _finite_matrix,
     _finite_output,
     _lease,
@@ -61,8 +62,12 @@ def payload_size(hidden_size, intermediate_size):
     return 3 * hidden_size * intermediate_size // BLOCK_WIDTH * BLOCK_BYTES
 
 
-def pack_matrix(matrix, *, block_count=64):
-    """Return Q8_0 row-major bytes with bounded conversion scratch."""
+def quantized_blocks(matrix, label, *, block_count=64):
+    """Yield ``(scales, codes)`` Q8 block groups for each row chunk of ``matrix``.
+
+    Validation and scale/code selection are shared by the Q8_0 and Q8_1 packers;
+    ``label`` names the format in rejection messages.
+    """
     _positive(block_count, "block_count")
     a = np.asarray(matrix)
     if a.ndim != 2 or a.dtype.kind not in "iuf":
@@ -71,9 +76,7 @@ def pack_matrix(matrix, *, block_count=64):
     _positive(rows, "rows")
     _positive(cols, "columns")
     if cols % BLOCK_WIDTH:
-        raise ValueError("Q8_0 row widths must be multiples of 32")
-    result = bytearray(rows * cols // BLOCK_WIDTH * BLOCK_BYTES)
-    offset = 0
+        raise ValueError(f"{label} row widths must be multiples of 32")
     for row in a:
         for start in range(0, cols, block_count * BLOCK_WIDTH):
             with np.errstate(over="ignore", invalid="ignore"):
@@ -88,32 +91,38 @@ def pack_matrix(matrix, *, block_count=64):
             with np.errstate(over="ignore", under="ignore"):
                 scales = (maxima / np.float32(127)).astype("<f2")
             if not np.isfinite(scales).all():
-                raise ValueError("Q8_0 scale exceeds binary16 range")
+                raise ValueError(f"{label} scale exceeds binary16 range")
             scales[(maxima != 0) & (scales == 0)] = np.nextafter(
                 np.float16(0), np.float16(1)
             )
             divisor = scales.astype(np.float32)
             divisor[divisor == 0] = 1
-            records = np.empty(len(values), dtype=_RECORD)
-            records["scale"] = scales
-            records["codes"] = np.clip(
-                np.rint(values / divisor[:, None]), -127, 127
-            ).astype(np.int8)
-            data = records.tobytes()
-            result[offset : offset + len(data)] = data
-            offset += len(data)
-    return bytes(result)
+            codes = np.clip(np.rint(values / divisor[:, None]), -127, 127).astype(
+                np.int8
+            )
+            yield scales, codes
+
+
+def pack_matrix(matrix, *, block_count=64):
+    """Return Q8_0 row-major bytes with bounded conversion scratch."""
+    parts = []
+    for scales, codes in quantized_blocks(matrix, "Q8_0", block_count=block_count):
+        records = np.empty(len(codes), dtype=_RECORD)
+        records["scale"] = scales
+        records["codes"] = codes
+        parts.append(records.tobytes())
+    return b"".join(parts)
 
 
 def pack_expert(gate, up, down, *, block_count=64):
-    matrices = tuple(np.asarray(a) for a in (gate, up, down))
-    if matrices[0].ndim != 2:
-        raise ValueError("gate must be a matrix")
-    intermediate, hidden = matrices[0].shape
-    shapes = _shapes(hidden, intermediate)
-    if any(a.shape != shape for a, shape in zip(matrices, shapes)):
-        raise ValueError("expert projection shape mismatch")
-    return b"".join(pack_matrix(a, block_count=block_count) for a in matrices)
+    return pack_expert_matrices(
+        gate,
+        up,
+        down,
+        shape_factory=_shapes,
+        matrix_packer=pack_matrix,
+        block_count=block_count,
+    )
 
 
 def _validate_payload(payload, hidden, intermediate, block_count):

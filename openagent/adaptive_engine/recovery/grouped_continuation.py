@@ -168,14 +168,4 @@ class GroupedContinuation:
                 cancelled=cancelled,
             )
 
-    def release_all(self):
-        with self._lock:
-            for key in tuple(self._receipts):
-                self.release_snapshot(
-                    GroupedSnapshot(
-                        self._owner, self.identity, key, self.components[0].position
-                    )
-                )
-
-
 __all__ = ["GroupedContinuation", "GroupedSnapshot"]

@@ -1,8 +1,8 @@
 # OpenAgent
 
-This repository implements OpenAgent, a single-user AI workspace designed to run on a desktop computer or from a source checkout. Its Python service stores workspace data in SQLite, routes requests to language models, and executes agents, workflows, and tools; a React application provides the user interface. Data remains on the local machine unless an external provider is configured and the user approves a request to that provider.
+OpenAgent is an AI workspace for one person on one machine. A Python service keeps workspace data in SQLite, sends requests to language models, and runs agents, workflows and tools. A React app is the interface. Nothing leaves the machine unless you configure an external provider and approve a specific request to it.
 
-The supported deployment scope is one user on a desktop or source checkout, with the service bound to loopback. Multi-user and internet-facing deployments are outside the supported scope; see [Scope and limits](#scope-and-limits).
+We only support the single-user case: a desktop install or a source checkout, with the service bound to loopback. Multi-user and internet-facing setups are not supported (see [Scope and limits](#scope-and-limits)).
 
 ## Interface
 
@@ -14,7 +14,7 @@ The supported deployment scope is one user on a desktop or source checkout, with
 | --- | --- |
 | ![CodeQ project workspace](docs/assets/interface/codeq.png) | ![OpenAgent appearance settings](docs/assets/interface/settings.png) |
 
-The captures show the workspace before a project or model is connected.
+These screenshots were taken before any project or model was connected.
 
 ## Component responsibilities
 
@@ -27,7 +27,7 @@ The captures show the workspace before a project or model is connected.
 | Inference engine | `openagent/adaptive_engine/` | Local CPU inference, planning and model-family adapters |
 | Model servers | external, optional | Ollama, llama.cpp or an OpenAI-compatible endpoint |
 
-The desktop app keeps its data in `%LOCALAPPDATA%\OpenAgent\data`. `OPENAGENT_HOME` or `--data-dir` can select a different data folder. Details are in [docs/architecture.md](docs/architecture.md).
+The desktop app stores its data in `%LOCALAPPDATA%\OpenAgent\data`. Set `OPENAGENT_HOME` or pass `--data-dir` to use a different folder. More detail is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Install and run
 
@@ -39,9 +39,9 @@ Requirements: Windows, Python 3.11 or newer, Node.js with npm (the installer bui
 .\installers\windows\install.ps1
 ```
 
-The installer builds the UI, installs the package into a private virtual environment under `%LOCALAPPDATA%\OpenAgent`, and creates Start Menu and Desktop shortcuts. It installs the `full` extras (including the Vosk voice runtime) unless `-SkipVoiceExtras` is passed, in which case it installs the `media` and `rag` extras only. Both standard installs omit ChromaDB because current releases have unresolved security advisories; SQLite remains authoritative and FAISS remains available for local vector acceleration. ChromaDB is available only through the explicit `rag-chroma` extra. Other installer parameters are `-InstallDir`, `-NoDesktopShortcut`, `-CreateShortcutsForCustomInstall`, `-UpgradePip` and `-SourcePath`. See [installers/windows/README.md](installers/windows/README.md).
+The installer builds the UI, installs the package into a private virtual environment under `%LOCALAPPDATA%\OpenAgent`, and creates Start Menu and Desktop shortcuts. By default it installs the `full` extras, which include the Vosk voice runtime. With `-SkipVoiceExtras` it installs only the `media` and `rag` extras. Neither install includes ChromaDB, because current releases have unresolved security advisories. SQLite stays the store of record, and FAISS is still there for local vector acceleration. If you want ChromaDB anyway, ask for it with the `rag-chroma` extra. The other installer parameters are `-InstallDir`, `-NoDesktopShortcut`, `-CreateShortcutsForCustomInstall`, `-UpgradePip` and `-SourcePath`; see [installers/windows/README.md](installers/windows/README.md).
 
-Launch from a shortcut or `%LOCALAPPDATA%\OpenAgent\OpenAgent.cmd`. The launcher owns one runtime at `127.0.0.1:8765` under a user-level instance lock and closes it when the window closes. Check an installation without a GUI:
+Start it from a shortcut or from `%LOCALAPPDATA%\OpenAgent\OpenAgent.cmd`. The launcher runs a single instance at `127.0.0.1:8765` (guarded by a per-user lock) and shuts it down when the window closes. To check an installation without opening the GUI:
 
 ```powershell
 openagent-desktop --status-json
@@ -52,21 +52,21 @@ openagent-hard-check --pretty
 
 ### Run a repository checkout on Windows
 
-Clone or download the repository, open PowerShell in its root, and run the desktop installer against that checkout:
+Clone or download the repository, open PowerShell in its root, and point the installer at the checkout:
 
 ```powershell
 .\installers\windows\install.ps1 -SourcePath (Get-Location).Path
 ```
 
-The installer builds the interface and creates a private desktop runtime. Start OpenAgent from its shortcut or `%LOCALAPPDATA%\OpenAgent\OpenAgent.cmd`. The desktop app keeps the local service on `127.0.0.1:8765`; it does not require a separate package installation. For interface development, see [frontend/README.md](frontend/README.md).
+This builds the interface and sets up a private desktop runtime. Start OpenAgent from the shortcut or `%LOCALAPPDATA%\OpenAgent\OpenAgent.cmd`. The local service listens on `127.0.0.1:8765`, and you do not need to install the package separately. For work on the interface itself, see [frontend/README.md](frontend/README.md).
 
 ### Console commands
 
-`openagent`, `openagent-desktop`, `openagent-workbench`, `openagent-hard-check`, `openagent-worker`, `openagent-backup`, `openagent-production-proof`, `openagent-codeq`, `openagent-codeq-grammars`, and several engine commands (`openagent-olmoe`, `openagent-native-olmoe`, `openagent-olmoe-serve`, `openagent-hf-moe`, `openagent-publisher-v41`, `openagent-publisher-k3`, `openagent-checkpoint-recovery`) are defined in `pyproject.toml`.
+`pyproject.toml` defines these commands: `openagent`, `openagent-desktop`, `openagent-workbench`, `openagent-hard-check`, `openagent-worker`, `openagent-backup`, `openagent-production-proof`, `openagent-codeq`, `openagent-codeq-grammars`, plus the engine commands `openagent-olmoe`, `openagent-native-olmoe`, `openagent-olmoe-serve`, `openagent-hf-moe`, `openagent-publisher-v41`, `openagent-publisher-k3` and `openagent-checkpoint-recovery`.
 
 ## Model providers
 
-The gateway tries local model servers first and falls back to a built-in offline `local` provider when none answers. The offline provider is a deterministic fallback, not a language model. Providers are configured with environment variables:
+The gateway tries local model servers first. If none responds, it falls back to a built-in offline `local` provider. That provider is deterministic and is not a language model. Providers are set through environment variables:
 
 | Provider | Variables | Default URL |
 | --- | --- | --- |
@@ -74,11 +74,11 @@ The gateway tries local model servers first and falls back to a built-in offline
 | llama.cpp server | `OPENAGENT_LLAMACPP_URL`, `OPENAGENT_LLAMACPP_MODEL` | `http://127.0.0.1:8080` |
 | OpenAI-compatible | `OPENAGENT_OPENAI_BASE_URL`, `OPENAGENT_OPENAI_API_KEY`, `OPENAGENT_OPENAI_MODEL` | none |
 
-External providers are used only when the caller approves that boundary for the request. Behaviour, routing and privacy decisions are in [docs/model-gateway.md](docs/model-gateway.md). Local CPU execution through OpenVINO GenAI is optional (`installers\windows\setup-accelerator.ps1`); model weights are not part of the repository.
+An external provider is only used when the caller approves it for that request. How requests are routed, and the privacy decisions behind that, are in [docs/model-gateway.md](docs/model-gateway.md). Running models on the CPU through OpenVINO GenAI is optional (`installers\windows\setup-accelerator.ps1`). Model weights are not part of this repository.
 
 ## API
 
-The API is JSON over HTTP on the same origin as the UI. Representative routes:
+The API speaks JSON over HTTP on the same origin as the UI. A few example calls:
 
 ```bash
 curl http://127.0.0.1:8765/api/health
@@ -91,7 +91,7 @@ curl -X POST http://127.0.0.1:8765/api/agents/run \
   -d '{"agent":"executive","goal":"Plan the next milestone"}'
 ```
 
-Other read routes include `/api/context`, `/api/capabilities`, `/api/model-policy`, `/api/semantic/status`, `/api/media/status`, `/api/voice/status` and `/api/production/status`. Write routes include `POST /api/events`, `/api/workflows` and `/api/semantic/memories`. The route modules are in `openagent/routes/`.
+Other read routes: `/api/context`, `/api/capabilities`, `/api/model-policy`, `/api/semantic/status`, `/api/media/status`, `/api/voice/status` and `/api/production/status`. Some write routes: `POST /api/events`, `/api/workflows` and `/api/semantic/memories`. The route modules live in `openagent/routes/`.
 
 ## System architecture
 
@@ -113,20 +113,20 @@ flowchart LR
     API --> Controls[Audit, permissions, and egress policy]
 ```
 
-Each box is described in [docs/architecture.md](docs/architecture.md). Source layout and where new code goes: [docs/repository-structure.md](docs/repository-structure.md) and [docs/contributing-structure.md](docs/contributing-structure.md).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes each box. For the source layout and where new code goes, see [docs/repository-structure.md](docs/repository-structure.md) and [docs/CONTRIBUTING-STRUCTURE.md](docs/CONTRIBUTING-STRUCTURE.md).
 
 ## Scope and limits
 
-- One user, one machine, loopback. Measured capacity, drills and blockers are in [docs/production-readiness.md](docs/production-readiness.md).
-- Shared multi-user deployment is not proven; internet exposure is not supported. The Docker and Kubernetes files are legacy references ([docs/deployment.md](docs/deployment.md)).
-- Windows is the only platform with an installer. The source runs elsewhere but is not packaged or measured there.
-- Some areas are record or planning layers without a live external service (connectors, some provider integrations). [docs/feature-status.md](docs/feature-status.md) lists what exists per area.
-- The test suite and local verification scripts are not part of the published tree.
-- Engine support for large model families is limited to the documented equation-level and fixture-level checks; hardware certification beyond the recorded machines is not claimed. See [docs/engine/](docs/engine/).
+- It is built for one user on one machine over loopback. Measured capacity, drills and open blockers are in [docs/production-readiness.md](docs/production-readiness.md).
+- Shared multi-user deployment has not been shown to work, and exposing the service to the internet is not supported. The Docker and Kubernetes files are kept as legacy references ([docs/deployment.md](docs/deployment.md)).
+- Only Windows has an installer. The source runs elsewhere, but we have not packaged or measured it there.
+- Some areas only keep records or plans and have no live external service behind them (connectors, some provider integrations). [docs/feature-status.md](docs/feature-status.md) lists what exists in each area.
+- The test suite and the local verification scripts are not in the published tree.
+- Support for large model families in the engine stops at the equation-level and fixture-level checks documented in [docs/engine/](docs/engine/). We do not claim hardware certification beyond the machines on record.
 
 ## Documentation
 
-[docs/README.md](docs/README.md) indexes the documentation. [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) cover contribution rules and vulnerability reporting.
+[docs/README.md](docs/README.md) is the index. [CONTRIBUTING.md](CONTRIBUTING.md) covers contribution rules and [SECURITY.md](SECURITY.md) covers reporting vulnerabilities.
 
 ## License
 

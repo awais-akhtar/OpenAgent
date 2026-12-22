@@ -12,7 +12,7 @@ import hashlib
 import hmac
 import json
 import os
-from typing import Any, Protocol
+from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -30,13 +30,6 @@ _SCRYPT_P = 1
 
 class CryptoError(ValueError):
     """Raised when an encrypted record is malformed or cannot be authenticated."""
-
-
-class KeyProvider(Protocol):
-    """Interface for future OS keyring, KMS, or HSM-backed master keys."""
-
-    def key(self, key_id: str, purpose: str) -> bytes:
-        """Return exactly 32 bytes for the requested key and purpose."""
 
 
 def _b64encode(value: bytes) -> str:

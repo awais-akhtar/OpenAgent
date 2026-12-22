@@ -276,12 +276,6 @@ class K3CompressedStateCodec:
         payload.extend(hashlib.sha256(payload).digest())
         return bytes(payload)
 
-    def decode_step(self, payload, *, position):
-        checkpoint, arrays = self.decode_frame(payload, position=position)
-        if not checkpoint:
-            raise ValueError("complete recurrent checkpoint required")
-        return arrays
-
     def install_prefix(
         self, cache, session_id, owner, token_ids, *, max_seed_bytes, cancelled=None
     ):

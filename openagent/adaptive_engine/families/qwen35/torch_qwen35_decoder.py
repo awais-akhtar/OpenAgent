@@ -4,7 +4,11 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import hashlib
 import importlib
-from ...engine_checks import canonical_json_bytes
+from ...engine_checks import (
+    admit_torch_device,
+    canonical_json_bytes,
+    require_explicit_device,
+)
 import math
 import threading
 from uuid import uuid4
@@ -19,6 +23,45 @@ from ...accelerators.device_logits import device_logits
 from ...accelerators.device_execution_policy import admit_no_fallback, admit_fp32
 
 _SOURCE_ADMISSION = object()
+
+
+EXPERT_BANK_SUFFIXES = ("mlp.experts.gate_up_proj", "mlp.experts.down_proj")
+
+
+def without_expert_banks(names):
+    return tuple(name for name in names if not name.endswith(EXPERT_BANK_SUFFIXES))
+
+
+def admit_expert_manifest(
+    expert_provider, config, provider_types, architecture, fingerprint, message
+):
+    """Bind a device expert provider to the admitted checkpoint configuration."""
+    local_type = provider_types[0]
+    if type(expert_provider) is local_type:
+        provider_fingerprint = expert_provider.manifest.fingerprint
+        provider_architecture = expert_provider.manifest.architecture
+    else:
+        provider_fingerprint = getattr(expert_provider, "fingerprint", None)
+        provider_architecture = architecture
+    if (
+        type(expert_provider) not in provider_types
+        or provider_architecture != architecture
+        or provider_fingerprint != fingerprint
+        or len(expert_provider.layers) != config["num_hidden_layers"]
+        or (
+            expert_provider.hidden_size,
+            expert_provider.intermediate_size,
+            expert_provider.expert_count,
+            expert_provider.selected_experts,
+        )
+        != (
+            config["hidden_size"],
+            config["moe_intermediate_size"],
+            config["num_experts"],
+            config["num_experts_per_tok"],
+        )
+    ):
+        raise ValueError(message)
 
 
 @dataclass(frozen=True)
@@ -81,11 +124,7 @@ class TorchQwen35Decoder(ExecutorCacheFileMixin):
             for value in (max_layer_bytes, max_head_bytes)
         ):
             raise ValueError("explicit device workspace budgets required")
-        if type(device) is not str or (
-            device not in ("cuda", "mps")
-            and not (device.startswith("cuda:") and device[5:].isdigit())
-        ):
-            raise ValueError("explicit CUDA/HIP or Metal device required")
+        require_explicit_device(device, "explicit CUDA/HIP or Metal device required")
         shapes = dict(inventory.tensor_shapes)
         self.expert_provider, self._expert_bytes, self._expert_identity = (
             expert_provider,
@@ -206,19 +245,7 @@ class TorchQwen35Decoder(ExecutorCacheFileMixin):
             digest.update(memoryview(value).cast("B"))
             admitted[name] = value
         torch = importlib.import_module("torch")
-        if device.startswith("cuda"):
-            if not torch.cuda.is_available():
-                raise RuntimeError("requested CUDA/HIP device unavailable")
-            index = (
-                int(device.split(":")[1])
-                if ":" in device
-                else torch.cuda.current_device()
-            )
-            if index >= torch.cuda.device_count():
-                raise ValueError("requested CUDA/HIP index unavailable")
-            device = "cuda:" + str(index)
-        elif not torch.backends.mps.is_available():
-            raise RuntimeError("requested Metal device unavailable")
+        device = admit_torch_device(torch, device, "Qwen3.5 ")
         self.torch, self.device = torch, device
         self.weights = {
             name: torch.tensor(value, dtype=torch.float32, device=device)
@@ -320,45 +347,15 @@ class TorchQwen35Decoder(ExecutorCacheFileMixin):
                 from .qwen35_publisher_experts import DeviceQwen35PublisherExperts
                 from .qwen35_streamed_experts import qwen35_metadata_fingerprint
 
-                provider_fingerprint = (
-                    expert_provider.manifest.fingerprint
-                    if type(expert_provider) is TorchQwen35Experts
-                    else getattr(expert_provider, "fingerprint", None)
+                admit_expert_manifest(
+                    expert_provider,
+                    config,
+                    (TorchQwen35Experts, DeviceQwen35PublisherExperts),
+                    "qwen3_5_moe_text",
+                    qwen35_metadata_fingerprint(config),
+                    "Qwen3.5 expert manifest/config identity must be admitted before checkpoint payload reads",
                 )
-                provider_architecture = (
-                    expert_provider.manifest.architecture
-                    if type(expert_provider) is TorchQwen35Experts
-                    else "qwen3_5_moe_text"
-                )
-                if (
-                    type(expert_provider)
-                    not in (TorchQwen35Experts, DeviceQwen35PublisherExperts)
-                    or provider_architecture != "qwen3_5_moe_text"
-                    or provider_fingerprint != qwen35_metadata_fingerprint(config)
-                    or len(expert_provider.layers) != config["num_hidden_layers"]
-                    or (
-                        expert_provider.hidden_size,
-                        expert_provider.intermediate_size,
-                        expert_provider.expert_count,
-                        expert_provider.selected_experts,
-                    )
-                    != (
-                        config["hidden_size"],
-                        config["moe_intermediate_size"],
-                        config["num_experts"],
-                        config["num_experts_per_tok"],
-                    )
-                ):
-                    raise ValueError(
-                        "Qwen3.5 expert manifest/config identity must be admitted before checkpoint payload reads"
-                    )
-                names = tuple(
-                    name
-                    for name in names
-                    if not name.endswith(
-                        ("mlp.experts.gate_up_proj", "mlp.experts.down_proj")
-                    )
-                )
+                names = without_expert_banks(names)
             if projection_provider is not None:
                 from ...publisher_checkpoint.storage import freeze
 

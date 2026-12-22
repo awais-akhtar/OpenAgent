@@ -34,6 +34,26 @@ class OriginalMatrix(C.Structure):
     ]
 
 
+def original_fp8_scale(reader, snapshot, binding, record, block_error, scale_error):
+    """Return the validated block-scale tensor of an original FP8 matrix."""
+    blocks = reader.block_shape
+    if blocks is None:
+        raise ValueError(block_error)
+    scale_name = reader.scale_names.get(
+        binding.source,
+        binding.source[:-7] + ".weight_scale_inv"
+        if binding.source.endswith(".weight")
+        else binding.source + "_scale_inv",
+    )
+    scale = snapshot.tensors[scale_name]
+    shape = record.shape[:-2] + tuple(
+        (v + b - 1) // b for v, b in zip(record.shape[-2:], blocks)
+    )
+    if scale.shape != shape or scale.dtype not in ("F32", "F16", "BF16", "F8_E8M0"):
+        raise ValueError(scale_error)
+    return scale
+
+
 class OriginalExpert(C.Structure):
     _fields_ = [
         ("layer", C.c_uint32),
@@ -106,28 +126,14 @@ class NativeOriginalExperts:
                     raise ValueError("native original expert source columns differ")
                 scale = None
                 if record.dtype == "F8_E4M3":
-                    blocks = provider.reader.block_shape
-                    if blocks is None:
-                        raise ValueError("original FP8 expert block geometry required")
-                    scale_name = provider.reader.scale_names.get(
-                        binding.source,
-                        binding.source[:-7] + ".weight_scale_inv"
-                        if binding.source.endswith(".weight")
-                        else binding.source + "_scale_inv",
+                    scale = original_fp8_scale(
+                        provider.reader,
+                        snapshot,
+                        binding,
+                        record,
+                        "original FP8 expert block geometry required",
+                        "native original FP8 expert scale geometry differs",
                     )
-                    scale = snapshot.tensors[scale_name]
-                    shape = record.shape[:-2] + tuple(
-                        (v + b - 1) // b for v, b in zip(record.shape[-2:], blocks)
-                    )
-                    if scale.shape != shape or scale.dtype not in (
-                        "F32",
-                        "F16",
-                        "BF16",
-                        "F8_E8M0",
-                    ):
-                        raise ValueError(
-                            "native original FP8 expert scale geometry differs"
-                        )
                     names.add(scale.shard)
                 names.add(record.shard)
                 matrices[binding] = (record, scale)

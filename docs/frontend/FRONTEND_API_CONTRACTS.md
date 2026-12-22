@@ -7,7 +7,7 @@
 
 ## Scope and evidence
 
-This document inventories client behavior and endpoint families found in the former frontend source at the time of its audit. It is not a complete listing of Python routes, and source references do not prove runtime handler behavior. The live route registry count and verification notes below are historical snapshots, not current coverage evidence. For current frontend source review, see [the frontend source audit](../../.qa/source-audit/frontend.md); exact backend handlers remain authoritative.
+This document inventories client behavior and endpoint families found in the former frontend source at the time of its audit. It is not a full list of Python routes, and source references do not prove runtime handler behavior. The live route registry count and verification notes below are historical snapshots, not current coverage evidence. For current frontend source review, see [the frontend source audit](../../.qa/source-audit/frontend.md); exact backend handlers remain authoritative.
 
 ## Shared HTTP and stream clients
 
@@ -15,7 +15,7 @@ This document inventories client behavior and endpoint families found in the for
 
 `frontend/src/lib/react/stream.ts` implements fetch-based SSE readers for GET/POST. It parses split UTF-8 frames, supports event/data/id fields and final partial frames, applies the same-origin/auth pattern, and aborts/releases the reader on cancellation. The GET stream error path is less diagnostic than the generic API error path.
 
-The client is **generic rather than domain-typed**: many calls use `api.get<unknown>()`, then permissive `record()`/`records()` helpers. It does not provide comprehensive runtime response-schema validation. Static type annotations and tests for request configuration are not equivalent to validating Python responses.
+The client is generic rather than domain-typed: many calls use `api.get<unknown>()`, then permissive `record()`/`records()` helpers. It does not validate response schemas at runtime. Static type annotations and tests for request configuration are not equivalent to validating Python responses.
 
 ## Screen endpoint map
 
@@ -63,4 +63,4 @@ The endpoint families can be traced to the active React pages and Python route h
 
 ## Verification boundary
 
-The focused verification run for the assistant completion scope change was `\.venv\Scripts\python.exe -m unittest tests.routes.test_assistant_routes tests.agents.test_workspace_assistant` (6 tests passed), including the matching/mismatched project route regression. The corresponding frontend contract is covered by the `PersonalWorkSurfaces` action-builder test; it belongs to the private verification suite, which is not part of the public source checkout. Auth enforcement regressions additionally cover exact chat-submit and backup routes. Mocked Workspace project-change coverage proves client request scope and UI clearing, not server-side isolation. Tests do not comprehensively validate response schemas, protected-route authorization/egress denials, every protected route, or real stream cancellation/reconnection. No live user-data mutations were performed. The PhD Application Studio was retired, leaving 22 active view destinations.
+The focused verification run for the assistant completion scope change was `\.venv\Scripts\python.exe -m unittest tests.routes.test_assistant_routes tests.agents.test_workspace_assistant` (6 tests passed), including the matching/mismatched project route regression. The corresponding frontend contract is covered by the `PersonalWorkSurfaces` action-builder test; it belongs to the private verification suite, which is not part of the public source checkout. Auth enforcement regressions additionally cover exact chat-submit and backup routes. Mocked Workspace project-change coverage proves client request scope and UI clearing, not server-side isolation. The tests do not validate response schemas, protected-route authorization or egress denials, every protected route, or real stream cancellation and reconnection. No live user-data mutations were performed. The PhD Application Studio was retired, leaving 22 active view destinations.

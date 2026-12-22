@@ -95,19 +95,24 @@ def parser():
         action="store_true",
         help="derive ordered PLE bindings from the publisher shard naming contract",
     )
-    result.add_argument("--temperature", type=float, default=0.0)
-    result.add_argument("--top-k", type=int, default=0)
-    result.add_argument("--top-p", type=float, default=1.0)
-    result.add_argument("--min-p", type=float, default=0.0)
-    result.add_argument("--repetition-penalty", type=float, default=1.0)
-    result.add_argument("--frequency-penalty", type=float, default=0.0)
-    result.add_argument("--presence-penalty", type=float, default=0.0)
-    result.add_argument("--seed", type=int, default=0)
-    result.add_argument("--continue-session", action="store_true")
-    result.add_argument("--restore-cache", type=Path)
-    result.add_argument("--save-cache", type=Path)
-    result.add_argument("--cache-mib", type=int)
+    add_sampling_cache_arguments(result)
     return result
+
+
+def add_sampling_cache_arguments(parser):
+    """Register the sampling, continuation and cache options shared by the CLIs."""
+    parser.add_argument("--temperature", type=float, default=0.0)
+    parser.add_argument("--top-k", type=int, default=0)
+    parser.add_argument("--top-p", type=float, default=1.0)
+    parser.add_argument("--min-p", type=float, default=0.0)
+    parser.add_argument("--repetition-penalty", type=float, default=1.0)
+    parser.add_argument("--frequency-penalty", type=float, default=0.0)
+    parser.add_argument("--presence-penalty", type=float, default=0.0)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--continue-session", action="store_true")
+    parser.add_argument("--restore-cache", type=Path)
+    parser.add_argument("--save-cache", type=Path)
+    parser.add_argument("--cache-mib", type=int)
 
 
 def _source_backend(args):

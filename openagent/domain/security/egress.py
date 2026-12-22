@@ -55,13 +55,6 @@ _METRICS: dict[str, int | float | str] = {
 }
 
 
-def egress_metrics() -> dict[str, int | float | str]:
-    """Return process-local counters without exposing URL queries or credentials."""
-
-    with _METRICS_LOCK:
-        return dict(_METRICS)
-
-
 class EgressPolicy:
     """Validate a destination and return the addresses allowed for connection."""
 

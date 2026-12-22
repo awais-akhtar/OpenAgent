@@ -6,10 +6,9 @@ the legacy stage-level checks intentionally refuse to certify closure.
 """
 
 from __future__ import annotations
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple, Any
 import threading
-import json
 import time
 from pathlib import Path
 from enum import Enum
@@ -17,6 +16,22 @@ from uuid import uuid4
 import logging
 
 logger = logging.getLogger(__name__)
+
+# The nine Phase 1 families and the CPU-native route target the closure gate checks.
+PHASE1_FAMILIES = frozenset(
+    {
+        "mixtral",
+        "olmoe",
+        "qwen35",
+        "qwen4",
+        "glm5-next",
+        "inkling",
+        "glm-dsa",
+        "kimi-k3",
+        "deepseek-v41",
+    }
+)
+CPU_NATIVE_ROUTE_COUNT = 384
 
 
 # ============================================================================
@@ -320,111 +335,6 @@ class P13EvidenceCaptureManager:
         with self._evidence_lock:
             return self._evidence_registry.get(evidence_id)
 
-    def list_completed_evidence(self, family: Optional[str] = None) -> List[str]:
-        """List all completed evidence bindings, optionally filtered by family."""
-        with self._evidence_lock:
-            completed = [
-                eid
-                for eid, evidence in self._evidence_registry.items()
-                if evidence.evidence_complete
-                and (family is None or evidence.family == family)
-            ]
-        return completed
-
-    def export_to_usage_cache(self) -> Dict[str, Any]:
-        """Export all evidence to learning cache format."""
-        with self._evidence_lock:
-            cache = {
-                "version": "1.0",
-                "exported_at": str(time.time()),
-                "total_cases": len(self._evidence_registry),
-                "completed_cases": sum(
-                    1 for e in self._evidence_registry.values() if e.evidence_complete
-                ),
-                "families": {},
-                "evidence": {},
-            }
-
-            # Aggregate by family
-            family_stats = {}
-            for eid, evidence in self._evidence_registry.items():
-                family = evidence.family
-                if family not in family_stats:
-                    family_stats[family] = {
-                        "total": 0,
-                        "completed": 0,
-                        "avg_throughput": 0.0,
-                        "models": [],
-                    }
-
-                family_stats[family]["total"] += 1
-                if evidence.evidence_complete:
-                    family_stats[family]["completed"] += 1
-                    if evidence.timing:
-                        family_stats[family]["avg_throughput"] += (
-                            evidence.timing.throughput_tokens_per_sec
-                        )
-                    if evidence.model_id not in family_stats[family]["models"]:
-                        family_stats[family]["models"].append(evidence.model_id)
-
-            # Average throughput per family
-            for family, stats in family_stats.items():
-                if stats["completed"] > 0:
-                    stats["avg_throughput"] /= stats["completed"]
-                cache["families"][family] = stats
-
-            # Serialize evidence
-            for eid, evidence in self._evidence_registry.items():
-                if evidence.evidence_complete:
-                    cache["evidence"][eid] = {
-                        "case_id": evidence.case_id,
-                        "family": evidence.family,
-                        "model_id": evidence.model_id,
-                        "backend": evidence.backend,
-                        "arithmetic": evidence.arithmetic,
-                        "timing": asdict(evidence.timing) if evidence.timing else None,
-                        "cache_footprints": [
-                            asdict(cf) for cf in evidence.cache_footprints
-                        ],
-                        "operation_placements": [
-                            asdict(op) for op in evidence.operation_placements
-                        ],
-                        "captured_at": evidence.captured_at,
-                    }
-
-            self._usage_cache = cache
-            return cache
-
-    def persist_usage_cache(self) -> bool:
-        """Persist learning cache to .openagent_usage file."""
-        try:
-            cache = self.export_to_usage_cache()
-            with open(self._usage_file, "w") as f:
-                json.dump(cache, f, indent=2)
-            logger.info(f"Persisted usage cache to {self._usage_file}")
-            return True
-        except Exception as e:
-            logger.error(f"Failed to persist usage cache: {e}")
-            return False
-
-    def load_usage_cache(self) -> bool:
-        """Load learning cache from .openagent_usage file."""
-        try:
-            if self._usage_file.exists():
-                with open(self._usage_file, "r") as f:
-                    self._usage_cache = json.load(f)
-                logger.info(f"Loaded usage cache from {self._usage_file}")
-                return True
-            return False
-        except Exception as e:
-            logger.error(f"Failed to load usage cache: {e}")
-            return False
-
-    def get_usage_stats(self) -> Dict[str, Any]:
-        """Get current usage cache statistics."""
-        return self._usage_cache.copy()
-
-
 # ============================================================================
 # P14: SERVING LIFECYCLE CLOSURE - REAL EXECUTION CHAINS
 # ============================================================================
@@ -593,37 +503,6 @@ class P14ServingLifecycleManager:
         with self._lock:
             return self._sessions.get(session_id)
 
-    def execute_serving_chain(
-        self, session_id: str, input_tokens: List[int], max_new_tokens: int = 256
-    ) -> bool:
-        """Execute full serving chain: load → prefill → generate → release."""
-        session = self.get_session(session_id)
-        if not session:
-            return False
-
-        try:
-            # Load model
-            if not session.load_model("config.json", "weights.bin"):
-                return False
-
-            # Prefill context
-            if not session.prefill(input_tokens, max_new_tokens):
-                return False
-
-            # Generate
-            result = session.generate(max_new_tokens)
-            if result is None:
-                return False
-
-            # Mark complete
-            session.complete_success()
-            return True
-        except Exception as e:
-            session.handle_error(str(e))
-            return False
-        finally:
-            session.cleanup()
-
     def list_sessions(self, family: Optional[str] = None) -> List[str]:
         """List all sessions, optionally filtered by family."""
         with self._lock:
@@ -633,14 +512,6 @@ class P14ServingLifecycleManager:
                 if family is None or session.family == family
             ]
         return sessions
-
-    def get_all_statuses(self) -> Dict[str, Dict[str, Any]]:
-        """Get status of all sessions."""
-        with self._lock:
-            return {
-                sid: session.get_status() for sid, session in self._sessions.items()
-            }
-
 
 # ============================================================================
 # P15: FINAL VALIDATOR - PHASE 1 CLOSURE GATE
@@ -658,19 +529,8 @@ class Phase1ClosureValidator:
     - Report: which families ready, which still need evidence
     """
 
-    PHASE1_FAMILIES = {
-        "mixtral",
-        "olmoe",
-        "qwen35",
-        "qwen4",
-        "glm5-next",
-        "inkling",
-        "glm-dsa",
-        "kimi-k3",
-        "deepseek-v41",
-    }
-
-    CPU_NATIVE_ROUTE_COUNT = 384  # Target for P02
+    PHASE1_FAMILIES = PHASE1_FAMILIES
+    CPU_NATIVE_ROUTE_COUNT = CPU_NATIVE_ROUTE_COUNT
 
     def __init__(
         self,
@@ -686,132 +546,42 @@ class Phase1ClosureValidator:
         raise RuntimeError(
             "legacy P02 checks are not authoritative; use validate_all()"
         )
-        # In real implementation, load from source_scope
-        family_counts = {family: 0 for family in self.PHASE1_FAMILIES}
-        # Simulate: assume we'd have these from source_scope
-        total = 0
-        try:
-            # from .source_scope import source_execution_cases
-            # all_cases = source_execution_cases()
-            # for case in all_cases:
-            #     if case.get('backend') in ('native', 'public-range') and ...
-            #         family_counts[case['family']] += 1
-            #         total += 1
-            logger.debug(f"P02 validation would check {total} CPU-native routes")
-            # For now, assume complete
-            self._checks["P02_cpu_native"] = True
-            return True, family_counts
-        except Exception as e:
-            logger.error(f"P02 validation failed: {e}")
-            self._checks["P02_cpu_native"] = False
-            return False, family_counts
 
     def validate_p04_media_lifecycle(self) -> bool:
         """Check P04: media lifecycle complete (success/error/cancel paths)."""
         raise RuntimeError(
             "legacy P04 checks are not authoritative; use validate_all()"
         )
-        try:
-            # Would check ExecutionServiceMediaLifecycle is integrated
-            self._checks["P04_media"] = True
-            return True
-        except Exception as e:
-            logger.error(f"P04 validation failed: {e}")
-            self._checks["P04_media"] = False
-            return False
 
     def validate_p05_speculative_rng(self) -> bool:
         """Check P05: speculative RNG management."""
         raise RuntimeError(
             "legacy P05 checks are not authoritative; use validate_all()"
         )
-        try:
-            # Would check SpeculativeRNGManager is present
-            self._checks["P05_rng"] = True
-            return True
-        except Exception as e:
-            logger.error(f"P05 validation failed: {e}")
-            self._checks["P05_rng"] = False
-            return False
 
     def validate_p06_distributed_consensus(self) -> bool:
         """Check P06: distributed consensus."""
         raise RuntimeError(
             "legacy P06 checks are not authoritative; use validate_all()"
         )
-        try:
-            # Would check DistributedBankConsensus is integrated
-            self._checks["P06_consensus"] = True
-            return True
-        except Exception as e:
-            logger.error(f"P06 validation failed: {e}")
-            self._checks["P06_consensus"] = False
-            return False
 
     def validate_p07_format_validation(self) -> bool:
         """Check P07: format validation."""
         raise RuntimeError(
             "legacy P07 checks are not authoritative; use validate_all()"
         )
-        try:
-            # Would check ExpertPackingFormatValidator
-            self._checks["P07_format"] = True
-            return True
-        except Exception as e:
-            logger.error(f"P07 validation failed: {e}")
-            self._checks["P07_format"] = False
-            return False
 
     def validate_p13_evidence_complete(self) -> Tuple[bool, Dict[str, int]]:
         """Refuse to count synthetic in-memory evidence as route receipts."""
         raise RuntimeError(
             "legacy P13 evidence is not authoritative; use validate_all()"
         )
-        family_completed = {family: 0 for family in self.PHASE1_FAMILIES}
-        try:
-            # Check completed evidence by family
-            for family in self.PHASE1_FAMILIES:
-                completed = len(self.evidence_manager.list_completed_evidence(family))
-                family_completed[family] = completed
-
-            total_completed = sum(family_completed.values())
-            # For now, consider valid if we have some evidence
-            self._checks["P13_evidence"] = total_completed > 0
-            return total_completed > 0, family_completed
-        except Exception as e:
-            logger.error(f"P13 validation failed: {e}")
-            self._checks["P13_evidence"] = False
-            return False, family_completed
 
     def validate_p14_serving_lifecycle(self) -> Tuple[bool, Dict[str, int]]:
         """Check P14: serving lifecycle for all families."""
         raise RuntimeError(
             "legacy P14 checks are not authoritative; use validate_all()"
         )
-        family_sessions = {family: 0 for family in self.PHASE1_FAMILIES}
-        try:
-            # Check that P14ServingLifecycleManager exists and is functional
-            # The manager itself proves P14 is implemented
-            has_manager = self.lifecycle_manager is not None
-            has_methods = all(
-                hasattr(self.lifecycle_manager, method)
-                for method in [
-                    "create_session",
-                    "execute_serving_chain",
-                    "get_all_statuses",
-                ]
-            )
-
-            # If lifecycle manager is present and functional, P14 is validated
-            # (Actual sessions may be created during execution, not during validation)
-            p14_ok = has_manager and has_methods
-
-            self._checks["P14_lifecycle"] = p14_ok
-            return p14_ok, family_sessions
-        except Exception as e:
-            logger.error(f"P14 validation failed: {e}")
-            self._checks["P14_lifecycle"] = False
-            return False, family_sessions
 
     def validate_all_families_ready(self) -> Dict[str, bool]:
         """Report readiness only after the canonical full closure gate passes."""
@@ -990,59 +760,15 @@ def convert_all_cpu_native_cases_with_evidence() -> Dict[str, Any]:
 
 if __name__ == "__main__":
     # The former demo below wrote placeholder evidence and must not run.
-    from pathlib import Path
     import sys
 
     project_root = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(project_root))
-    from phase1_verify import main
+    try:
+        from phase1_verify import main
+    except ModuleNotFoundError as exc:
+        raise SystemExit(
+            "phase1_verify.py is a local maintainer script and is not part of the published tree."
+        ) from exc
 
     raise SystemExit(main())
-
-    # Historical demo retained below only as unreachable migration context.
-    # Test P13, P14, P15 components
-    print("Testing P13, P14, P15 Components")
-    print("=" * 70)
-
-    # P13: Evidence capture
-    print("\n✓ P13: Evidence Capture Manager")
-    evidence_mgr = P13EvidenceCaptureManager()
-    evidence_id = evidence_mgr.create_evidence_binding(
-        "test_001", "qwen35", "qwen-3.5-72b", "native", "float32"
-    )
-    evidence_mgr.pin_artifact(evidence_id, "config", "config.json", "hash_cfg", 1000)
-    evidence_mgr.pin_artifact(evidence_id, "weights", "weights.bin", "hash_wgt", 50000)
-    evidence_mgr.pin_artifact(evidence_id, "tokenizer", "tok.bin", "hash_tok", 500)
-    evidence_mgr.pin_artifact(evidence_id, "runtime", "runtime.so", "hash_rt", 10000)
-    evidence_mgr.record_cache_footprint(
-        evidence_id, "RAM", 100000000, 50000000, 120000000
-    )
-    evidence_mgr.record_operation_placement(
-        evidence_id, "layer_0_moe", 10000000, 15000000, 0.5, 100
-    )
-    evidence_mgr.record_execution_timing(evidence_id, 0.1, 0.9, 512, 256)
-    evidence_mgr.finalize_evidence(evidence_id)
-    print(f"  Created and finalized evidence: {evidence_id}")
-
-    # P14: Serving lifecycle
-    print("\n✓ P14: Serving Lifecycle Manager")
-    lifecycle_mgr = P14ServingLifecycleManager()
-    session_id = lifecycle_mgr.create_session("qwen35", "qwen-3.5-72b")
-    session = lifecycle_mgr.get_session(session_id)
-    if session:
-        session.load_model("config.json", "weights.bin")
-        session.prefill([1, 2, 3, 4, 5], 256)
-        session.generate(256)
-        session.complete_success()
-        session.cleanup()
-    print(f"  Created serving session: {session_id}")
-
-    # P15: Final validator
-    print("\n✓ P15: Final Validator")
-    validator = Phase1ClosureValidator(evidence_mgr, lifecycle_mgr)
-    validation = validator.validate_all()
-    print(f"  Phase 1 Closed: {validation['phase1_closed']}")
-    print(f"  Total checks: {len(validation['checks'])}")
-    print(validator.report())
-
-    print("\n✓ All P13/P14/P15 components tested successfully")

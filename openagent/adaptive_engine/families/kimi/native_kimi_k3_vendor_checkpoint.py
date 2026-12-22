@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 
 from ...native_ops.native_checkpoint import _json, _open_local, _pairs, _stamp
+from ...publisher_checkpoint.storage import WIDTHS
 
 
 VENDOR_REVISION = "f831ab66814297da540d832a5235f8e904f29d06"
@@ -208,24 +209,6 @@ def inspect_native_kimi_k3_vendor_checkpoint(
             raise ValueError("checkpoint has no SafeTensors shards")
         if len(shards) > 4096:
             raise ValueError("checkpoint exceeds shard count bound")
-        widths = {
-            "BOOL": 1,
-            "U8": 1,
-            "I8": 1,
-            "I16": 2,
-            "U16": 2,
-            "I32": 4,
-            "U32": 4,
-            "I64": 8,
-            "U64": 8,
-            "F16": 2,
-            "BF16": 2,
-            "F32": 4,
-            "F64": 8,
-            "F8_E4M3": 1,
-            "F8_E5M2": 1,
-            "F8_E8M0": 1,
-        }
         for shard in shards:
             source, identity = opened(shard)
             prefix = source.read(8)
@@ -254,7 +237,7 @@ def inspect_native_kimi_k3_vendor_checkpoint(
                 )
                 if (
                     type(dtype) is not str
-                    or dtype not in widths
+                    or dtype not in WIDTHS
                     or type(shape) is not list
                     or len(shape) > 32
                     or any(type(n) is not int or not 0 <= n <= 2**63 - 1 for n in shape)
@@ -266,7 +249,7 @@ def inspect_native_kimi_k3_vendor_checkpoint(
                 start, end = offsets
                 if (
                     not 0 <= start <= end <= extent
-                    or end - start != math.prod(shape) * widths[dtype]
+                    or end - start != math.prod(shape) * WIDTHS[dtype]
                 ):
                     raise ValueError("invalid tensor byte range: " + name)
                 ranges.append((start, end))

@@ -531,9 +531,6 @@ class AdapterRegistry:
                 return adapter
         return None
 
-    def all_available(self) -> List[GpuAdapter]:
-        return [a for a in self.adapters if a.is_available()]
-
     def get(self, name: str) -> Optional[GpuAdapter]:
         for a in self.adapters:
             if a.name == name:

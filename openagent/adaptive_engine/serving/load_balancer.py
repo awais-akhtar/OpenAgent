@@ -570,12 +570,6 @@ class Phase3LoadBalancedService:
                 raise RuntimeError("Phase3LoadBalancedService is closed")
             return self._balancer.borrow()
 
-    def probe_all(self) -> List[HealthCheckResult]:
-        results = []
-        for inst in self._registry.all_instances():
-            results.append(self._registry.probe(inst.instance_id))
-        return results
-
     def metrics(self) -> dict:
         return self._balancer.metrics()
 

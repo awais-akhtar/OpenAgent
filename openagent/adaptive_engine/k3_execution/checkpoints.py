@@ -13,7 +13,13 @@ import tempfile
 
 import numpy as np
 
-from ..engine_checks import all_finite, canonical_json_bytes, unique_pairs_hook
+from ..engine_checks import (
+    all_finite,
+    canonical_json_bytes,
+    sync_directory,
+    unique_pairs_hook,
+    open_nofollow_readonly,
+)
 from .cache import MLALatentPages
 from .executor import K3Execution, K3Snapshot
 from ..recovery.session_recovery import _path as _safe_path
@@ -318,14 +324,7 @@ def save_k3_checkpoint(
             _safe_path(path)
             os.replace(temporary, path)
             temporary = None
-            if os.name != "nt":
-                descriptor = os.open(
-                    path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-                )
-                try:
-                    os.fsync(descriptor)
-                finally:
-                    os.close(descriptor)
+            sync_directory(path.parent)
         finally:
             _remove_staging(temporary, sys.exc_info()[1])
 
@@ -427,13 +426,7 @@ def load_k3_checkpoint(
     )
     path = _path(source, existing=True)
     with model._operation():
-        descriptor = os.open(
-            path,
-            os.O_RDONLY
-            | getattr(os, "O_BINARY", 0)
-            | getattr(os, "O_NONBLOCK", 0)
-            | getattr(os, "O_NOFOLLOW", 0),
-        )
+        descriptor = open_nofollow_readonly(path)
         try:
             info = os.fstat(descriptor)
             if not stat.S_ISREG(info.st_mode):

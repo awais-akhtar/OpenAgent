@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from openagent.infrastructure.persistence.schema_columns import ensure_columns
+
 import hashlib
 import logging
 import os
@@ -142,18 +144,14 @@ class ModelCookbook:
                 """
             )
 
-            columns = {
-                row["name"]
-                for row in connection.execute("PRAGMA table_info(model_serve_sessions)")
-            }
-            if "process_created_at" not in columns:
-                connection.execute(
-                    "ALTER TABLE model_serve_sessions ADD COLUMN process_created_at REAL NOT NULL DEFAULT 0"
-                )
-            if "endpoint" not in columns:
-                connection.execute(
-                    "ALTER TABLE model_serve_sessions ADD COLUMN endpoint TEXT NOT NULL DEFAULT ''"
-                )
+            ensure_columns(
+                connection,
+                "model_serve_sessions",
+                {
+                    "process_created_at": "REAL NOT NULL DEFAULT 0",
+                    "endpoint": "TEXT NOT NULL DEFAULT ''",
+                },
+            )
             # Files found in this data folder's models directory are recorded
             # relative to it; files elsewhere (for example ~/.ollama) stay absolute.
             migrate_column(

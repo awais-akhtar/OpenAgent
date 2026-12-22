@@ -196,6 +196,10 @@ class NativeQwen4Composition:
         Original-streaming stores attach their native callbacks separately;
         Python expert/PLE arithmetic callbacks are not installed here.
         """
+        from .native_qwen4 import (
+            FULL_ATTENTION_TENSOR_NAMES,
+            LINEAR_ATTENTION_TENSOR_NAMES,
+        )
         from ..qwen35.native_qwen35 import tensor
 
         native_bank = getattr(decoder, "_composition_experts", None)
@@ -340,17 +344,7 @@ class NativeQwen4Composition:
                     history[:] = old[0]
                     recurrent[:] = old[1]
                 state = (history, recurrent)
-                names = (
-                    "in_proj_qkv.weight",
-                    "in_proj_z.weight",
-                    "in_proj_b.weight",
-                    "in_proj_a.weight",
-                    "conv1d.weight",
-                    "norm.weight",
-                    "dt_bias",
-                    "A_log",
-                    "out_proj.weight",
-                )
+                names = LINEAR_ATTENTION_TENSOR_NAMES
                 bank = "linear_attn."
             else:
                 layer.kind = 1
@@ -364,17 +358,7 @@ class NativeQwen4Composition:
                     values[:, :, :start] = old[1]
                     raw[:, :start] = old[2]
                 state = (keys, values, raw)
-                names = (
-                    "q_proj.weight",
-                    "k_proj.weight",
-                    "v_proj.weight",
-                    "o_proj.weight",
-                    "q_norm.weight",
-                    "k_norm.weight",
-                    "indexer.index_qk_proj.weight",
-                    "indexer.q_layernorm.weight",
-                    "indexer.k_layernorm.weight",
-                )
+                names = FULL_ATTENTION_TENSOR_NAMES
                 bank = "self_attn."
                 attention = allocate((batch, c.num_attention_heads, tokens, end))
                 chosen = allocate((batch, 1, tokens, end), np.uint8)

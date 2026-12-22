@@ -136,6 +136,7 @@ def compile_segment_executor(directory: str | Path) -> Path:
                     "installationPath",
                 ],
                 text=True,
+                timeout=30,
             ).strip()
             if not location:
                 raise CaptureError("MSVC C++ tools are not installed")
@@ -1530,6 +1531,80 @@ def _capture_olmoe_direct_route(
     return measured
 
 
+_CAPTURE_REJECTIONS = (CaptureError, ValueError, OSError, ImportError)
+
+
+def add_text_capture_arguments(parser) -> None:
+    """Register the case, budget, tolerance and evidence options shared by text routes."""
+    parser.add_argument("--case-id")
+    parser.add_argument(
+        "--prompt-ids", required=True, help="comma-separated token IDs"
+    )
+    parser.add_argument("--max-tokens", type=int, default=4)
+    parser.add_argument("--recovery-tokens", type=int, default=2)
+    parser.add_argument("--context-tokens", type=int, default=64)
+    parser.add_argument("--max-weight-bytes", type=int, default=128 * 1024**3)
+    parser.add_argument("--max-runtime-bytes", type=int, default=32 * 1024**3)
+    parser.add_argument("--tolerance", type=float, default=1e-3)
+    parser.add_argument("--evidence-root", type=Path, default=DEFAULT_EVIDENCE)
+    parser.add_argument("--receipts", type=Path, default=DEFAULT_RECEIPTS)
+
+
+def run_capture_command(produce, rejections=_CAPTURE_REJECTIONS) -> int:
+    """Run one capture, print its JSON row, and turn rejections into exit code 1."""
+    try:
+        result = produce()
+    except rejections as error:
+        print("capture rejected: " + str(error), file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=1, sort_keys=True))
+    return 0
+
+
+def run_olmoe_capture(args, *, capture_fn=None) -> int:
+    def produce():
+        if args.prompt is not None:
+            from tokenizers import Tokenizer
+
+            tokenizer = Tokenizer.from_file(
+                str(Path(args.checkpoint) / "tokenizer.json")
+            )
+            prompt_ids = list(tokenizer.encode(args.prompt).ids)
+        else:
+            prompt_ids = parse_capture_prompt_ids(args.prompt_ids)
+        library_path = (
+            args.library
+            if args.library is not None
+            else compile_segment_executor(args.build_library)
+            if args.build_library is not None
+            else compile_segment_runtime(args.build_public_runtime)
+            if args.build_public_runtime is not None
+            else None
+        )
+        print(f"prompt token IDs: {prompt_ids}", file=sys.stderr)
+        return (capture_fn or capture_olmoe_route)(
+            args.checkpoint,
+            manifest=args.manifest,
+            library=library_path,
+            prompt_ids=prompt_ids,
+            max_tokens=args.max_tokens,
+            recovery_tokens=args.recovery_tokens,
+            context_tokens=args.context_tokens,
+            cache_mib=args.cache_mib,
+            resident_mib=args.resident_mib,
+            transfer_mib=args.transfer_mib,
+            staging_mib=args.staging_mib,
+            conversion_mib=args.conversion_mib,
+            backend=args.backend,
+            case_id=args.case_id,
+            tolerance=args.tolerance,
+            evidence_root=args.evidence_root,
+            receipts_path=args.receipts,
+        )
+
+    return run_capture_command(produce)
+
+
 def main(argv: Sequence[str] | None = None, *, capture_fn=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1582,50 +1657,7 @@ def main(argv: Sequence[str] | None = None, *, capture_fn=None) -> int:
     olmoe.add_argument("--evidence-root", type=Path, default=DEFAULT_EVIDENCE)
     olmoe.add_argument("--receipts", type=Path, default=DEFAULT_RECEIPTS)
     args = parser.parse_args(argv)
-    try:
-        if args.prompt is not None:
-            from tokenizers import Tokenizer
-
-            tokenizer = Tokenizer.from_file(
-                str(Path(args.checkpoint) / "tokenizer.json")
-            )
-            prompt_ids = list(tokenizer.encode(args.prompt).ids)
-        else:
-            prompt_ids = parse_capture_prompt_ids(args.prompt_ids)
-        library_path = (
-            args.library
-            if args.library is not None
-            else compile_segment_executor(args.build_library)
-            if args.build_library is not None
-            else compile_segment_runtime(args.build_public_runtime)
-            if args.build_public_runtime is not None
-            else None
-        )
-        print(f"prompt token IDs: {prompt_ids}", file=sys.stderr)
-        measured = (capture_fn or capture_olmoe_route)(
-            args.checkpoint,
-            manifest=args.manifest,
-            library=library_path,
-            prompt_ids=prompt_ids,
-            max_tokens=args.max_tokens,
-            recovery_tokens=args.recovery_tokens,
-            context_tokens=args.context_tokens,
-            cache_mib=args.cache_mib,
-            resident_mib=args.resident_mib,
-            transfer_mib=args.transfer_mib,
-            staging_mib=args.staging_mib,
-            conversion_mib=args.conversion_mib,
-            backend=args.backend,
-            case_id=args.case_id,
-            tolerance=args.tolerance,
-            evidence_root=args.evidence_root,
-            receipts_path=args.receipts,
-        )
-    except (CaptureError, ValueError, OSError, ImportError) as error:
-        print("capture rejected: " + str(error), file=sys.stderr)
-        return 1
-    print(json.dumps(measured, indent=1, sort_keys=True))
-    return 0
+    return run_olmoe_capture(args, capture_fn=capture_fn)
 
 
 if __name__ == "__main__":

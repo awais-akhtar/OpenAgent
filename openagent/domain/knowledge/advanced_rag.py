@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from openagent.infrastructure.persistence.schema_columns import ensure_columns
+
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -128,16 +130,9 @@ class AdvancedRAGEngine:
             )
             # Tables created before owner scoping lack the column.
             for table in ("rag_query_cache", "rag_query_runs"):
-                columns = {
-                    str(row[1])
-                    for row in connection.execute(
-                        f"PRAGMA table_info({table})"
-                    ).fetchall()
-                }
-                if "owner" not in columns:
-                    connection.execute(
-                        f"ALTER TABLE {table} ADD COLUMN owner TEXT NOT NULL DEFAULT 'local'"
-                    )
+                ensure_columns(
+                    connection, table, {"owner": "TEXT NOT NULL DEFAULT 'local'"}
+                )
 
     def close(self) -> None:
         self.vector_store.close()

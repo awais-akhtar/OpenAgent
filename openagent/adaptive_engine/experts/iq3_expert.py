@@ -14,7 +14,7 @@ from .expert_kernels import (
     _validate_routes,
     _lease,
 )
-from .q5_0_expert import _detach_borrowed_frames
+from ..failure_reporting import clear_failure_tracebacks
 
 
 def _rotate(vector, signs):
@@ -215,7 +215,7 @@ class NativeIQ3ExpertBackend:
                             msigns,
                         )
                     except BaseException as error:
-                        _detach_borrowed_frames(error)
+                        clear_failure_tracebacks(error)
                         failure = error
                     finally:
                         del raw

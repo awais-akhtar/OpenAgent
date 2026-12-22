@@ -3,19 +3,14 @@
 from __future__ import annotations
 
 import math
-import struct
-from itertools import islice
 import numpy as np
 
 from .expert_kernels import (
-    ExpertPayloadSource,
     KernelBackendInfo,
     KernelCapabilities,
     KernelEvidence,
     execute_single_token,
-    _finite_matrix,
-    _lease,
-    _validate_routes,
+    _execute_direct_batch,
     expert_matrix_shapes as _shapes,
     pack_expert_matrices,
     require_positive_int as _positive,
@@ -130,61 +125,6 @@ def _reference_scratch_bytes(hidden_size, intermediate_size):
 _clear_failure = clear_failure_tracebacks
 
 
-def _reference_project(raw, offset, row, rows, cols, vector):
-    total = np.float32(0)
-    for column in range(cols):
-        scale_offset = (
-            offset
-            + rows * cols
-            + 4 * ((row // 128) * ((cols + 127) // 128) + column // 128)
-        )
-        scale = np.float32(struct.unpack_from("<f", raw, scale_offset)[0])
-        weight = np.float32(
-            np.float32(decode_code(int(raw[offset + row * cols + column]))) * scale
-        )
-        total = np.float32(total + np.float32(weight * vector[column]))
-    return total
-
-
-def _reference_loop(
-    raw, vector, route_weight, hidden, intermediate, activation, output
-):
-    stride = matrix_payload_size(intermediate, hidden)
-    offset = 0
-    for rows, cols in _shapes(hidden, intermediate):
-        for index in range(rows * cols):
-            if (int(raw[offset + index]) & 127) == 127:
-                return 1
-        for index in range(((rows + 127) // 128) * ((cols + 127) // 128)):
-            if not math.isfinite(
-                struct.unpack_from("<f", raw, offset + rows * cols + 4 * index)[0]
-            ):
-                return 1
-        offset += matrix_payload_size(rows, cols)
-    for row in range(intermediate):
-        gate = _reference_project(raw, 0, row, intermediate, hidden, vector)
-        up = _reference_project(raw, stride, row, intermediate, hidden, vector)
-        if not math.isfinite(gate) or not math.isfinite(up):
-            return 2
-        if gate >= 0:
-            sigmoid = np.float32(1 / (1 + math.exp(-float(gate))))
-        else:
-            exponential = math.exp(float(gate))
-            sigmoid = np.float32(exponential / (1 + exponential))
-        activation[row] = np.float32(np.float32(gate * sigmoid) * up)
-        if not math.isfinite(activation[row]):
-            return 2
-    for row in range(hidden):
-        down = _reference_project(
-            raw, 2 * stride, row, hidden, intermediate, activation
-        )
-        value = np.float32(output[row] + np.float32(route_weight * down))
-        if not math.isfinite(down) or not math.isfinite(value):
-            return 2
-        output[row] = value
-    return 0
-
-
 def _block_matvec(raw, offset, rows, columns, vector):
     """Decode one 128-row tile at a time and use NumPy's independent GEMV."""
     code_count = rows * columns
@@ -297,47 +237,20 @@ class FP8BlockExpertBackend:
             > self.max_scratch_bytes
         ):
             raise MemoryError("FP8 reference decode scratch exceeds max_scratch_bytes")
-        if not isinstance(source, ExpertPayloadSource):
-            raise TypeError("source must implement acquire(key)")
-        batch = _finite_matrix(inputs, hidden_size)
-        routes = list(islice(iter(route_batch), len(batch) + 1))
-        if len(routes) != len(batch):
-            raise ValueError("one route list is required per input row")
-        routes = [_validate_routes(row, "routes") for row in routes]
-        for assignments in routes:
-            for _, weight in assignments:
-                if weight > float(np.finfo(np.float32).max):
-                    raise ValueError("route weight must be representable as float32")
-        output = np.zeros_like(batch)
-        expected = payload_size(hidden_size, intermediate_size)
-        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-            for row, assignments in enumerate(routes):
-                for key, weight in assignments:
-                    failure = None
-                    with _lease(source, key) as payload:
-                        if payload.nbytes != expected:
-                            raise ValueError("FP8 payload size mismatch")
-                        raw = np.frombuffer(payload, np.uint8)
-                        try:
-                            status = _array_reference_loop(
-                                raw,
-                                batch[row],
-                                np.float32(weight),
-                                hidden_size,
-                                intermediate_size,
-                                output[row],
-                            )
-                        except BaseException as error:
-                            _clear_failure(error)
-                            failure = error
-                        finally:
-                            del raw
-                    if failure is not None:
-                        raise failure from None
-                    if status == 1:
-                        raise ValueError("FP8 codes and scales must be finite")
-                    if status != 0:
-                        raise ArithmeticError(
-                            "FP8 computation produced non-finite output"
-                        )
-        return output
+        return _execute_direct_batch(
+            source,
+            inputs,
+            route_batch,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            payload_bytes=payload_size(hidden_size, intermediate_size),
+            kernel=lambda raw, x, weight, activation, out: _array_reference_loop(
+                raw, x, weight, hidden_size, intermediate_size, out
+            ),
+            size_error="FP8 payload size mismatch",
+            invalid={1: "FP8 codes and scales must be finite"},
+            nonfinite="FP8 computation produced non-finite output",
+            raw=True,
+            errstate={"over": "ignore", "invalid": "ignore", "under": "ignore"},
+            scratch=False,
+        )

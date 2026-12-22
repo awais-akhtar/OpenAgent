@@ -24,7 +24,7 @@ import sys
 import numpy as np
 
 from .publisher import PublisherV41Execution, PublisherV41Snapshot
-from ..engine_checks import unique_pairs_hook
+from ..engine_checks import sync_directory, unique_pairs_hook, open_nofollow_readonly
 from .publisher_cache import PackedPublisherRow, packed_nbytes
 from ..recovery.session_recovery import _path as _safe_path
 from ..native_ops.native_library_identity import _stamp
@@ -461,14 +461,7 @@ def save_publisher_v41_checkpoint(model, destination, *, max_payload_bytes):
         _safe_path(path)
         os.replace(temporary, path)
         temporary = None
-        if os.name != "nt":
-            descriptor = os.open(
-                path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-            )
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+        sync_directory(path.parent)
     finally:
         _remove_staging(temporary, sys.exc_info()[1])
 
@@ -559,13 +552,7 @@ def load_publisher_v41_checkpoint(model, source, *, max_payload_bytes):
     maximum = _budget(max_payload_bytes)
     path = _path(source, existing=True)
     identity = model.identity
-    descriptor = os.open(
-        path,
-        os.O_RDONLY
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-        | getattr(os, "O_NOFOLLOW", 0),
-    )
+    descriptor = open_nofollow_readonly(path)
     try:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):

@@ -15,7 +15,8 @@ from .native_mixtral_decoder import (
     Tensor,
     ExpertFFN,
     LAYER_NAMES,
-    GLOBAL_NAMES,
+    mixtral_weight_shapes,
+    check_streamed_expert_provider,
     tensor,
     configuration,
 )
@@ -74,34 +75,11 @@ class NativeMixtralRange(ExecutorCacheFileMixin):
                 or not 0 <= begin < end <= c["num_hidden_layers"]
             ):
                 raise ValueError("valid Mixtral checkpoint layer interval required")
-            h, m, e, d = (
-                c[key]
-                for key in (
-                    "hidden_size",
-                    "intermediate_size",
-                    "num_local_experts",
-                    "head_dim",
-                )
-            )
-            q, k = c["num_attention_heads"] * d, c["num_key_value_heads"] * d
-            globals_ = dict(
-                zip(GLOBAL_NAMES, ((c["vocab_size"], h), (h,), (c["vocab_size"], h)))
-            )
+            h, m, e, d, q, k, globals_, shapes = mixtral_weight_shapes(c)
             if c["tie_word_embeddings"] and "lm_head.weight" not in inventory:
                 globals_.pop("lm_head.weight")
             fused, split = dict(globals_), dict(globals_)
             selected_fused, selected_split = set(), set()
-            shapes = (
-                (h,),
-                (h,),
-                (q, h),
-                (k, h),
-                (k, h),
-                (h, q),
-                (e, h),
-                (e, 2 * m, h),
-                (e, h, m),
-            )
             for index in range(c["num_hidden_layers"]):
                 prefix = f"model.layers.{index}."
                 for ordinal, (name, shape) in enumerate(zip(LAYER_NAMES, shapes)):
@@ -257,31 +235,14 @@ class NativeMixtralRange(ExecutorCacheFileMixin):
         self._expert_bytes = 0
         self._busy = self._closed = False
         self._position = 0
-        h, m, e, d = (
-            c[key]
-            for key in (
-                "hidden_size",
-                "intermediate_size",
-                "num_local_experts",
-                "head_dim",
-            )
-        )
-        q, k = c["num_attention_heads"] * d, c["num_key_value_heads"] * d
+        h, m, e, d, q, k, _, sizes = mixtral_weight_shapes(c)
         if expert_provider is not None:
-            from .mixtral_streamed_experts import MixtralStreamedExperts
-            from .native_mixtral_decoder import mixtral_metadata_fingerprint
-
-            if (
-                type(expert_provider) is not MixtralStreamedExperts
-                or expert_provider.runtime.manifest.fingerprint
-                != mixtral_metadata_fingerprint(config)
-                or len(expert_provider.layer_ids) != c["num_hidden_layers"]
-                or expert_provider.hidden_size != h
-                or expert_provider.intermediate_size != m
-                or expert_provider.expert_count != e
-                or expert_provider.selected_experts != c["num_experts_per_tok"]
-            ):
-                raise ValueError("exact full-model streamed Mixtral provider required")
+            check_streamed_expert_provider(
+                expert_provider,
+                config,
+                c,
+                "exact full-model streamed Mixtral provider required",
+            )
             self._expert_identity = expert_provider.identity
             self._expert_bytes = expert_provider.max_bytes
 
@@ -314,17 +275,6 @@ class NativeMixtralRange(ExecutorCacheFileMixin):
                     return 1
 
             self._expert_callback = ExpertFFN(selected_expert)
-        sizes = (
-            (h,),
-            (h,),
-            (q, h),
-            (k, h),
-            (k, h),
-            (h, q),
-            (e, h),
-            (e, 2 * m, h),
-            (e, h, m),
-        )
         shapes = {
             f"model.layers.{index}.{name}": shape
             for index in range(begin, end)

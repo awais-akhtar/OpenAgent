@@ -376,10 +376,6 @@ class QuantizedExpertStore:
             self._codec.dequantize(qew.down_qt),
         )
 
-    def has_expert(self, expert_id: str) -> bool:
-        with self._lock:
-            return expert_id in self._store
-
     def metrics(self) -> dict:
         with self._lock:
             total_ratio = 0.0
@@ -422,20 +418,6 @@ class Phase3QuantizedSession(CheckedSessionForwardingMixin):
         self._closed = False
 
     # ---- quantized expert API -----------------------------------------------
-
-    def register_expert_weights(
-        self,
-        expert_id: str,
-        gate_w: np.ndarray,
-        up_w: np.ndarray,
-        down_w: np.ndarray,
-    ) -> None:
-        self._store.store_expert(expert_id, gate_w, up_w, down_w)
-
-    def load_expert_weights(
-        self, expert_id: str
-    ) -> Optional[Tuple[np.ndarray, np.ndarray, np.ndarray]]:
-        return self._store.load_expert(expert_id)
 
     # ---- passthrough --------------------------------------------------------
 

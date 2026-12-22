@@ -15,6 +15,8 @@ enforces the lifecycle.
 
 from __future__ import annotations
 
+from openagent.infrastructure.persistence.schema_columns import ensure_columns
+
 import json
 import logging
 import re
@@ -106,16 +108,11 @@ class PreviewSessions:
                 );
                 """
             )
-            columns = {
-                row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(codebase_preview_sessions)"
-                )
-            }
-            if "network" not in columns:
-                connection.execute(
-                    "ALTER TABLE codebase_preview_sessions ADD COLUMN network TEXT NOT NULL DEFAULT 'guarded'"
-                )
+            ensure_columns(
+                connection,
+                "codebase_preview_sessions",
+                {"network": "TEXT NOT NULL DEFAULT 'guarded'"},
+            )
 
     # ── reading ───────────────────────────────────────────────────────────────
     def state(

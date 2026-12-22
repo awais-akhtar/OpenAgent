@@ -19,10 +19,6 @@ from ..segments.segment_edge_adapters import (
     NativeOlmoePublicAdapters,
     _SegmentAdapter,
     _EdgeAdapter,
-    _SOPEN,
-    _CREATE,
-    _RUN,
-    _SNAPSHOT,
     _EOPEN,
     _EMBED,
     _LOGITS,
@@ -611,17 +607,7 @@ class NativePublisherPublicAdapters(NativeOlmoePublicAdapters):
                     max_bytes=self.snapshot_bytes,
                 )
 
-        return _SegmentAdapter(
-            version=1,
-            engine=self.segment_id,
-            open=self._guard(_SOPEN, open_engine),
-            destroy=self._destroy("engine"),
-            create=self._guard(_CREATE, create),
-            destroy_session=self._destroy("session"),
-            run=self._guard(_RUN, run),
-            snapshot=self._guard(_SNAPSHOT, snapshot),
-            restore=self._guard(_SNAPSHOT, restore),
-        )
+        return self._bind_segment_adapter(open_engine, create, run, snapshot, restore)
 
     def _edge_record(self):
         def open_edge(output, caps, raw_options):

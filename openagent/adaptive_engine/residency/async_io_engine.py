@@ -15,7 +15,7 @@ a joined shutdown, and it never fabricates expert payloads.
 import asyncio
 import threading
 import time
-from typing import Dict, List, Optional, Set, Tuple, Callable
+from typing import Dict, Optional, Callable
 from dataclasses import dataclass, field
 import logging
 import math
@@ -55,7 +55,6 @@ class IORequest:
     requested_at: float = field(default_factory=time.time)
     future: Optional[asyncio.Future] = None
     bytes_requested: int = 0
-    coalesced_with: Set[str] = field(default_factory=set)
 
 
 class AdvancedAsyncIOPool:
@@ -326,157 +325,6 @@ class IOCoalescer:
         self.max_coalesce_gap_bytes = max_coalesce_gap_bytes
         self._lock = threading.RLock()
 
-    def coalesce_requests(
-        self,
-        requests: List[Tuple[str, int, int]],  # (expert_id, offset, size)
-    ) -> List[Tuple[int, int]]:  # Coalesced (offset, size)
-        """
-        Coalesce overlapping or nearby I/O requests.
-
-        Args:
-            requests: List of (expert_id, offset, size)
-
-        Returns:
-            List of coalesced (offset, size) ranges
-        """
-        if not requests:
-            return []
-
-        for expert_id, offset, size in requests:
-            if not isinstance(expert_id, str) or not expert_id:
-                raise ValueError("expert_id must be a non-empty string")
-            if (
-                isinstance(offset, bool)
-                or not isinstance(offset, int)
-                or offset < 0
-                or isinstance(size, bool)
-                or not isinstance(size, int)
-                or size <= 0
-            ):
-                raise ValueError(
-                    "request offsets must be non-negative and sizes positive"
-                )
-        if len({request[0] for request in requests}) != 1:
-            raise ValueError(
-                "coalescing requires requests from one expert backing file"
-            )
-
-        with self._lock:
-            # Sort by offset
-            sorted_reqs = sorted(requests, key=lambda x: x[1])
-
-            coalesced = []
-            current_offset = sorted_reqs[0][1]
-            current_end = current_offset + sorted_reqs[0][2]
-
-            for _, offset, size in sorted_reqs[1:]:
-                # Check if we should coalesce
-                gap = offset - current_end
-                if gap <= self.max_coalesce_gap_bytes:
-                    # Coalesce
-                    current_end = max(current_end, offset + size)
-                else:
-                    # Gap too large, save current and start new
-                    coalesced.append((current_offset, current_end - current_offset))
-                    current_offset = offset
-                    current_end = offset + size
-
-            # Save last range
-            coalesced.append((current_offset, current_end - current_offset))
-
-            return coalesced
-
-
-# ============================================================================
-# A22: Adaptive Concurrency — Auto-tune worker count
-# ============================================================================
-
-
-class AdaptiveConcurrency:
-    """
-    Automatically adjust number of concurrent I/O workers based on:
-    - Queue depth (high queue = add workers)
-    - I/O latency (high latency = add workers)
-    - CPU usage (high CPU = reduce workers)
-    """
-
-    def __init__(
-        self,
-        initial_workers: int = 4,
-        min_workers: int = 2,
-        max_workers: int = 16,
-    ):
-        bounds = (initial_workers, min_workers, max_workers)
-        if any(
-            isinstance(value, bool) or not isinstance(value, int) or value <= 0
-            for value in bounds
-        ):
-            raise ValueError("worker limits must be positive integers")
-        if not min_workers <= initial_workers <= max_workers:
-            raise ValueError("worker limits must satisfy min <= initial <= max")
-        self.current_workers = initial_workers
-        self.min_workers = min_workers
-        self.max_workers = max_workers
-
-        self.queue_depth_history = []
-        self.io_latency_history = []
-
-        self._lock = threading.RLock()
-
-    def update(
-        self,
-        queue_depth: int,
-        avg_io_latency_ms: float,
-        cpu_percent: float,
-    ) -> int:
-        """
-        Calculate new worker count based on current state.
-
-        Returns:
-            Recommended number of workers
-        """
-        if (
-            type(queue_depth) is not int
-            or queue_depth < 0
-            or type(avg_io_latency_ms) not in (int, float)
-            or not math.isfinite(avg_io_latency_ms)
-            or avg_io_latency_ms < 0
-            or type(cpu_percent) not in (int, float)
-            or not math.isfinite(cpu_percent)
-            or not 0 <= cpu_percent <= 100
-        ):
-            raise ValueError(
-                "finite nonnegative I/O metrics and bounded CPU percentage required"
-            )
-        with self._lock:
-            self.queue_depth_history.append(queue_depth)
-            self.io_latency_history.append(avg_io_latency_ms)
-
-            # Keep only last 10 samples
-            if len(self.queue_depth_history) > 10:
-                self.queue_depth_history.pop(0)
-            if len(self.io_latency_history) > 10:
-                self.io_latency_history.pop(0)
-
-            # Calculate trend
-            avg_queue = sum(self.queue_depth_history) / len(self.queue_depth_history)
-            avg_latency = sum(self.io_latency_history) / len(self.io_latency_history)
-
-            # Decision logic
-            if avg_queue > 32 and avg_latency > 50:
-                # Queue backing up, slow I/O = add workers
-                self.current_workers = min(self.max_workers, self.current_workers + 1)
-
-            elif avg_queue < 8 and avg_latency < 20:
-                # Queue empty, fast I/O = remove workers
-                self.current_workers = max(self.min_workers, self.current_workers - 1)
-
-            # Cap by CPU usage
-            if cpu_percent > 80:
-                self.current_workers = max(self.min_workers, self.current_workers - 1)
-
-            return self.current_workers
-
 
 # ============================================================================
 # Integrated Advanced Async Execution
@@ -495,20 +343,6 @@ class AdvancedAsyncExecution:
             )
         self.async_pool = AdvancedAsyncIOPool(num_workers=4, reader=reader)
         self.async_pool.start_workers()
-
-        self.coalescer = IOCoalescer()
-        self.adaptive_concurrency = AdaptiveConcurrency()
-
-    def get_all_metrics(self) -> Dict:
-        """Get comprehensive async metrics."""
-        return {
-            "async_pool": self.async_pool.get_metrics(),
-            "concurrency": {
-                "current_workers": self.adaptive_concurrency.current_workers,
-                "min_workers": self.adaptive_concurrency.min_workers,
-                "max_workers": self.adaptive_concurrency.max_workers,
-            },
-        }
 
     def close(self) -> None:
         self.async_pool.shutdown()

@@ -1,6 +1,7 @@
 """Atomic bounded files for complete service/executor cache frames."""
 
 import os
+from ..engine_checks import open_nofollow_readonly
 import stat
 import tempfile
 import hashlib
@@ -181,13 +182,7 @@ def load_service_cache(
     ):
         raise ValueError("valid expected service cache receipt required")
     path = _path(source)
-    descriptor = os.open(
-        path,
-        os.O_RDONLY
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-        | getattr(os, "O_NOFOLLOW", 0),
-    )
+    descriptor = open_nofollow_readonly(path)
     try:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):

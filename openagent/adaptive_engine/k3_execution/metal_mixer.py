@@ -3,10 +3,9 @@
 from dataclasses import dataclass
 from threading import RLock
 import hashlib
-import math
 from pathlib import Path
 from .device_policy import admit_device
-from .fla_mixer import FLAK3Mixer
+from .fla_mixer import FLAK3Mixer, valid_norm_gate_bounds
 from .precision import check_precision
 
 
@@ -58,21 +57,7 @@ class MetalK3Mixer(FLAK3Mixer):
             raise ValueError("Metal KDA requires Metal arithmetic")
         if any(type(x) is not int or x <= 0 for x in (capacity, max_bytes)):
             raise ValueError("positive capacity and buffer budget required")
-        if (
-            isinstance(epsilon, bool)
-            or type(epsilon) not in (int, float)
-            or not math.isfinite(epsilon)
-            or epsilon <= 0
-            or (
-                lower_bound is not None
-                and (
-                    isinstance(lower_bound, bool)
-                    or type(lower_bound) not in (int, float)
-                    or not math.isfinite(lower_bound)
-                    or lower_bound >= 0
-                )
-            )
-        ):
+        if not valid_norm_gate_bounds(epsilon, lower_bound):
             raise ValueError(
                 "finite positive norm epsilon and negative-or-none gate bound required"
             )

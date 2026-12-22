@@ -16,6 +16,29 @@ from .independent_qwen4 import IndependentQwen4TextDecoder
 from ..qwen35.native_qwen35 import Config, Tensor, tensor
 from .native_qwen4_hyper import CompiledQwen4HyperKernel
 
+FULL_ATTENTION_TENSOR_NAMES = (
+    "q_proj.weight",
+    "k_proj.weight",
+    "v_proj.weight",
+    "o_proj.weight",
+    "q_norm.weight",
+    "k_norm.weight",
+    "indexer.index_qk_proj.weight",
+    "indexer.q_layernorm.weight",
+    "indexer.k_layernorm.weight",
+)
+LINEAR_ATTENTION_TENSOR_NAMES = (
+    "in_proj_qkv.weight",
+    "in_proj_z.weight",
+    "in_proj_b.weight",
+    "in_proj_a.weight",
+    "conv1d.weight",
+    "norm.weight",
+    "dt_bias",
+    "A_log",
+    "out_proj.weight",
+)
+
 
 class NativeQwen4TextDecoder(IndependentQwen4TextDecoder):
     implementation = "c-qwen4-text-resident"
@@ -771,17 +794,7 @@ class NativeQwen4TextDecoder(IndependentQwen4TextDecoder):
             if old is None
             else old[1].copy()
         )
-        names = (
-            "in_proj_qkv.weight",
-            "in_proj_z.weight",
-            "in_proj_b.weight",
-            "in_proj_a.weight",
-            "conv1d.weight",
-            "norm.weight",
-            "dt_bias",
-            "A_log",
-            "out_proj.weight",
-        )
+        names = LINEAR_ATTENTION_TENSOR_NAMES
         weights = (Tensor * 9)(
             *(tensor(self.weights[prefix + "linear_attn." + name]) for name in names)
         )
@@ -869,17 +882,7 @@ class NativeQwen4TextDecoder(IndependentQwen4TextDecoder):
             keys[:, :, : self.position] = old[0]
             values[:, :, : self.position] = old[1]
             raw[:, : self.position] = old[2]
-        names = (
-            "q_proj.weight",
-            "k_proj.weight",
-            "v_proj.weight",
-            "o_proj.weight",
-            "q_norm.weight",
-            "k_norm.weight",
-            "indexer.index_qk_proj.weight",
-            "indexer.q_layernorm.weight",
-            "indexer.k_layernorm.weight",
-        )
+        names = FULL_ATTENTION_TENSOR_NAMES
         weights = (Tensor * 9)(
             *(tensor(self.weights[prefix + "self_attn." + name]) for name in names)
         )

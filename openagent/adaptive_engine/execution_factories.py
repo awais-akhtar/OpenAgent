@@ -3,7 +3,6 @@
 from dataclasses import dataclass, replace
 from contextlib import contextmanager
 import hashlib
-import json
 from .engine_checks import strict_json_loads
 from .engine_checks import canonical_json_bytes
 from pathlib import Path
@@ -24,11 +23,6 @@ def _read_checkpoint_config(
     if len(raw) > 1024**2:
         raise MemoryError(too_large)
     return strict_json_loads(raw, _pairs)
-
-
-def _copy_json_config(config):
-    """Copy a model config through JSON while rejecting non-finite values."""
-    return json.loads(json.dumps(dict(config), allow_nan=False))
 
 
 def _require_public_publisher_budgets(
@@ -3097,22 +3091,11 @@ def open_publisher_v41_service(
     # those rows are still candidates. Run this before resolving checkpoint
     # paths, opening artifacts, reserving resources, or creating providers.
     if distributed is None:
-        from .source_scope import require_source_matrix_admission
+        from .source_scope import require_v41_source_bank_admission
 
-        backend = "device" if device is not None else "native"
-        for source_format, persisted_format in (
-            ("BF16", "bf16"),
-            ("FP8", "fp8"),
-            ("FP4", "fp4"),
-        ):
-            require_source_matrix_admission(
-                family="deepseek-v41",
-                model_type="deepseek_v41",
-                backend=backend,
-                arithmetic="publisher-bf16-fp8-fp4",
-                source_format=source_format,
-                persisted_format=persisted_format,
-            )
+        require_v41_source_bank_admission(
+            backend="device" if device is not None else "native"
+        )
     # This public factory can be reached without PublisherSession. Bind the
     # route decision to the complete checkpoint header inventory here, before
     # opening the checkpoint or materializing any execution/provider state.

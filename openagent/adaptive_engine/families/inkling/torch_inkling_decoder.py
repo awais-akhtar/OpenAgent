@@ -4,7 +4,11 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import hashlib
 import importlib
-from ...engine_checks import canonical_json_bytes
+from ...engine_checks import (
+    admit_torch_device,
+    canonical_json_bytes,
+    require_explicit_device,
+)
 import math
 import threading
 from types import SimpleNamespace
@@ -21,6 +25,64 @@ from ...accelerators.device_logits import device_logits
 from ...accelerators.device_execution_policy import admit_no_fallback, admit_fp32
 
 _SOURCE_ADMISSION = object()
+
+
+def load_device_text_decoder(
+    cls,
+    directory,
+    model_type,
+    select,
+    source_admission,
+    *,
+    device,
+    max_weight_bytes,
+    max_bytes,
+    read_limits,
+    cancel,
+    **options,
+):
+    from ...native_ops.native_checkpoint import (
+        read_native_text_checkpoint,
+        _finish_decoder,
+    )
+
+    config, weights = read_native_text_checkpoint(
+        directory,
+        model_type=model_type,
+        max_weight_bytes=max_weight_bytes,
+        read_limits=read_limits,
+        cancel=cancel,
+        tensor_selection=select,
+        source_backend="device",
+    )
+    return _finish_decoder(
+        cls(
+            config,
+            weights,
+            device=device,
+            max_bytes=max_bytes,
+            _source_admission=source_admission,
+            **options,
+        ),
+        cancel,
+    )
+
+
+def bounded_token_batch(token_ids, vocab_size, message):
+    ids = np.asarray(token_ids)
+    if ids.ndim == 1:
+        ids = ids[None, :]
+    if (
+        ids.ndim != 2
+        or not all(ids.shape)
+        or ids.dtype.kind not in "iu"
+        or ids.shape[0] > 128
+        or ids.shape[1] > 4096
+        or np.any(ids < 0)
+        or np.any(ids >= vocab_size)
+    ):
+        raise ValueError(message)
+    return ids
 
 
 @dataclass(frozen=True)
@@ -73,11 +135,7 @@ class TorchInklingDecoder(ExecutorCacheFileMixin):
             raise ValueError(
                 "explicit Inkling accelerator memory and snapshot limits required"
             )
-        if type(device) is not str or (
-            device not in ("cuda", "mps")
-            and not (device.startswith("cuda:") and device[5:].isdigit())
-        ):
-            raise ValueError("explicit CUDA/HIP or Metal Inkling device required")
+        require_explicit_device(device, "explicit CUDA/HIP or Metal Inkling device required")
         self.expert_provider, self.projection_provider = (
             expert_provider,
             projection_provider,
@@ -177,19 +235,7 @@ class TorchInklingDecoder(ExecutorCacheFileMixin):
             digest.update(name.encode())
             digest.update(memoryview(admitted[name]).cast("B"))
         torch = importlib.import_module("torch")
-        if device.startswith("cuda"):
-            if not torch.cuda.is_available():
-                raise RuntimeError("requested Inkling CUDA/HIP device unavailable")
-            index = (
-                torch.cuda.current_device()
-                if device == "cuda"
-                else int(device.split(":")[1])
-            )
-            if index >= torch.cuda.device_count():
-                raise ValueError("Inkling device index unavailable")
-            device = "cuda:" + str(index)
-        elif not torch.backends.mps.is_available():
-            raise RuntimeError("requested Inkling Metal device unavailable")
+        device = admit_torch_device(torch, device, "Inkling ")
         self.torch, self.device = torch, device
         self.weights = {
             name: torch.tensor(value, device=device, dtype=torch.float32)
@@ -242,11 +288,6 @@ class TorchInklingDecoder(ExecutorCacheFileMixin):
                 "Inkling external device expert/projection providers are disabled "
                 "until source checkpoint content identity is shared"
             )
-        from ...native_ops.native_checkpoint import (
-            read_native_text_checkpoint,
-            _finish_decoder,
-        )
-
         def select(config, inventory):
             shapes = IndependentInklingDecoder(
                 config, {}, _inventory_only=True, max_bytes=max_bytes
@@ -297,25 +338,18 @@ class TorchInklingDecoder(ExecutorCacheFileMixin):
                 )
             return tuple(sorted(selected))
 
-        config, weights = read_native_text_checkpoint(
+        return load_device_text_decoder(
+            cls,
             directory,
-            model_type="inkling_text",
+            "inkling_text",
+            select,
+            _SOURCE_ADMISSION,
+            device=device,
             max_weight_bytes=max_weight_bytes,
+            max_bytes=max_bytes,
             read_limits=read_limits,
             cancel=cancel,
-            tensor_selection=select,
-            source_backend="device",
-        )
-        return _finish_decoder(
-            cls(
-                config,
-                weights,
-                device=device,
-                max_bytes=max_bytes,
-                _source_admission=_SOURCE_ADMISSION,
-                **options,
-            ),
-            cancel,
+            **options,
         )
 
     def _check(self):
@@ -374,19 +408,11 @@ class TorchInklingDecoder(ExecutorCacheFileMixin):
         with self._lock:
             self._check()
             self._cancel()
-            ids = np.asarray(token_ids)
-            if ids.ndim == 1:
-                ids = ids[None, :]
-            if (
-                ids.ndim != 2
-                or not all(ids.shape)
-                or ids.dtype.kind not in "iu"
-                or ids.shape[0] > 128
-                or ids.shape[1] > 4096
-                or np.any(ids < 0)
-                or np.any(ids >= self.config["vocab_size"])
-            ):
-                raise ValueError("bounded Inkling integer token batch required")
+            ids = bounded_token_batch(
+                token_ids,
+                self.config["vocab_size"],
+                "bounded Inkling integer token batch required",
+            )
             if (
                 attention_mask is not None
                 or position_ids is not None

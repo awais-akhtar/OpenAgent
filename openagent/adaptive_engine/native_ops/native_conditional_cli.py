@@ -7,7 +7,7 @@ from ..engine_checks import strict_json_loads
 from pathlib import Path
 import threading
 
-from .native_family_cli import _pairs
+from .native_family_cli import _pairs, add_sampling_cache_arguments
 from .publisher_session import (
     PublisherSessionLifecycle,
     _Cancellation,
@@ -74,18 +74,7 @@ def parser():
     result.add_argument("--include-vision", action="store_true")
     result.add_argument("--stop-token-id", type=int, action="append", default=[])
     result.add_argument("--stop-prefix", type=str, action="append", default=[])
-    result.add_argument("--temperature", type=float, default=0.0)
-    result.add_argument("--top-k", type=int, default=0)
-    result.add_argument("--top-p", type=float, default=1.0)
-    result.add_argument("--min-p", type=float, default=0.0)
-    result.add_argument("--repetition-penalty", type=float, default=1.0)
-    result.add_argument("--frequency-penalty", type=float, default=0.0)
-    result.add_argument("--presence-penalty", type=float, default=0.0)
-    result.add_argument("--seed", type=int, default=0)
-    result.add_argument("--continue-session", action="store_true")
-    result.add_argument("--restore-cache", type=Path)
-    result.add_argument("--save-cache", type=Path)
-    result.add_argument("--cache-mib", type=int)
+    add_sampling_cache_arguments(result)
     return result
 
 
@@ -669,25 +658,6 @@ class PublisherSession(PublisherSessionLifecycle, ClosedSetScoringMixin):
                 numerical_parity_verified=False,
                 platform_certified=False,
             )
-
-    def run_checkpoint_file(
-        self, args, destination, *, max_bytes, emit=None, cancelled=None
-    ):
-        from ..recovery.generation_checkpoint_files import AtomicGenerationCheckpoint
-
-        store = AtomicGenerationCheckpoint(destination, max_bytes=max_bytes)
-        try:
-            result = self.run(
-                args,
-                emit=emit,
-                cancelled=cancelled,
-                checkpoint_sink=store,
-                max_checkpoint_bytes=max_bytes,
-            )
-            result["generation_checkpoint"] = store.receipt
-            return result
-        finally:
-            store.close()
 
     def resume_checkpoint_file(
         self,

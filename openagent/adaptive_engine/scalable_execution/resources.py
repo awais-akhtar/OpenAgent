@@ -234,10 +234,6 @@ class Geometry:
         return sum(layout.bytes_per_token for layout in self.cache_layouts)
 
     @property
-    def attention_projection_size(self):
-        return self.attention_heads * self.head_dim
-
-    @property
     def variable_cache_size(self):
         return any(layout.variable_size for layout in self.cache_layouts)
 

@@ -11,6 +11,8 @@ import time
 from typing import Any, Dict, Optional, Tuple
 
 from .audit_closure import (
+    CPU_NATIVE_ROUTE_COUNT,
+    PHASE1_FAMILIES,
     ArtifactHash,
     CacheFootprint,
     ExecutionTiming,
@@ -28,18 +30,8 @@ from .audit_closure import (
 class Phase1ClosureValidator:
     """Compatibility adapter that delegates closure decisions to the receipt gate."""
 
-    PHASE1_FAMILIES = {
-        "mixtral",
-        "olmoe",
-        "qwen35",
-        "qwen4",
-        "glm5-next",
-        "inkling",
-        "glm-dsa",
-        "kimi-k3",
-        "deepseek-v41",
-    }
-    CPU_NATIVE_ROUTE_COUNT = 384
+    PHASE1_FAMILIES = PHASE1_FAMILIES
+    CPU_NATIVE_ROUTE_COUNT = CPU_NATIVE_ROUTE_COUNT
 
     def __init__(
         self,

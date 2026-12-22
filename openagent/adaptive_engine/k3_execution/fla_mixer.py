@@ -5,10 +5,30 @@ from importlib.metadata import version
 from threading import RLock
 from contextlib import contextmanager
 import hashlib
+import math
 from ..engine_checks import canonical_json_bytes
 import copy
 from .fla_contract import admit_fla_sources
 from .precision import check_precision
+
+
+def valid_norm_gate_bounds(epsilon, lower_bound) -> bool:
+    """True for a finite positive norm epsilon and a negative-or-None gate bound."""
+    return not (
+        isinstance(epsilon, bool)
+        or type(epsilon) not in (int, float)
+        or not math.isfinite(epsilon)
+        or epsilon <= 0
+        or (
+            lower_bound is not None
+            and (
+                isinstance(lower_bound, bool)
+                or type(lower_bound) not in (int, float)
+                or not math.isfinite(lower_bound)
+                or lower_bound >= 0
+            )
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -91,23 +111,7 @@ class FLAK3Mixer:
             raise ValueError("invalid convolution or output norm geometry")
         if a_log.shape != (heads,) or dt_bias.shape != (heads * channels,):
             raise ValueError("invalid FLA gate parameter geometry")
-        import math
-
-        if (
-            isinstance(epsilon, bool)
-            or type(epsilon) not in (int, float)
-            or not math.isfinite(epsilon)
-            or epsilon <= 0
-            or (
-                lower_bound is not None
-                and (
-                    isinstance(lower_bound, bool)
-                    or type(lower_bound) not in (int, float)
-                    or not math.isfinite(lower_bound)
-                    or lower_bound >= 0
-                )
-            )
-        ):
+        if not valid_norm_gate_bounds(epsilon, lower_bound):
             raise ValueError("invalid norm epsilon or safe-gate lower bound")
         self._torch, self.device = torch, target
         check_precision(torch, target)

@@ -3,7 +3,11 @@
 import hashlib
 from contextlib import nullcontext
 import importlib
-from ...engine_checks import canonical_json_bytes
+from ...engine_checks import (
+    admit_torch_device,
+    canonical_json_bytes,
+    require_explicit_device,
+)
 import math
 import threading
 from dataclasses import dataclass
@@ -11,7 +15,11 @@ from uuid import uuid4
 import numpy as np
 
 from .independent_qwen4 import IndependentQwen4TextDecoder
-from ..qwen35.torch_qwen35_decoder import TorchQwen35Decoder
+from ..qwen35.torch_qwen35_decoder import (
+    TorchQwen35Decoder,
+    admit_expert_manifest,
+    without_expert_banks,
+)
 from .device_qwen4_forward import qwen4_device_forward
 from ...accelerators.device_execution_policy import admit_no_fallback, admit_fp32
 
@@ -65,11 +73,7 @@ class TorchQwen4Decoder(TorchQwen35Decoder):
             or not 1 <= max_snapshots <= 64
         ):
             raise ValueError("explicit bounded Qwen4 device budgets required")
-        if type(device) is not str or (
-            device not in ("cuda", "mps")
-            and not (device.startswith("cuda:") and device[5:].isdigit())
-        ):
-            raise ValueError("explicit CUDA/HIP or Metal device required")
+        require_explicit_device(device, "explicit CUDA/HIP or Metal device required")
         shapes = dict(inventory.tensor_shapes)
         self.expert_provider, self._expert_bytes, self._expert_identity = (
             expert_provider,
@@ -206,19 +210,7 @@ class TorchQwen4Decoder(TorchQwen35Decoder):
             digest.update(name.encode())
             digest.update(memoryview(value).cast("B"))
         torch = importlib.import_module("torch")
-        if device.startswith("cuda"):
-            if not torch.cuda.is_available():
-                raise RuntimeError("requested CUDA/HIP device unavailable")
-            index = (
-                int(device.split(":")[1])
-                if ":" in device
-                else torch.cuda.current_device()
-            )
-            if index >= torch.cuda.device_count():
-                raise ValueError("requested device index unavailable")
-            device = "cuda:" + str(index)
-        elif not torch.backends.mps.is_available():
-            raise RuntimeError("requested Metal device unavailable")
+        device = admit_torch_device(torch, device)
         self.torch, self.device = torch, device
         self.weights = {
             name: torch.tensor(
@@ -412,45 +404,15 @@ class TorchQwen4Decoder(TorchQwen35Decoder):
                 from .device_qwen4_publisher_experts import DeviceQwen4PublisherExperts
                 from .qwen4_streamed_experts import qwen4_metadata_fingerprint
 
-                provider_fingerprint = (
-                    expert_provider.manifest.fingerprint
-                    if type(expert_provider) is TorchQwen4Experts
-                    else getattr(expert_provider, "fingerprint", None)
+                admit_expert_manifest(
+                    expert_provider,
+                    config,
+                    (TorchQwen4Experts, DeviceQwen4PublisherExperts),
+                    "qwen4_exp_text",
+                    qwen4_metadata_fingerprint(config),
+                    "Qwen4 expert manifest/config identity must be admitted before checkpoint payload reads",
                 )
-                provider_architecture = (
-                    expert_provider.manifest.architecture
-                    if type(expert_provider) is TorchQwen4Experts
-                    else "qwen4_exp_text"
-                )
-                if (
-                    type(expert_provider)
-                    not in (TorchQwen4Experts, DeviceQwen4PublisherExperts)
-                    or provider_architecture != "qwen4_exp_text"
-                    or provider_fingerprint != qwen4_metadata_fingerprint(config)
-                    or len(expert_provider.layers) != config["num_hidden_layers"]
-                    or (
-                        expert_provider.hidden_size,
-                        expert_provider.intermediate_size,
-                        expert_provider.expert_count,
-                        expert_provider.selected_experts,
-                    )
-                    != (
-                        config["hidden_size"],
-                        config["moe_intermediate_size"],
-                        config["num_experts"],
-                        config["num_experts_per_tok"],
-                    )
-                ):
-                    raise ValueError(
-                        "Qwen4 expert manifest/config identity must be admitted before checkpoint payload reads"
-                    )
-                names = tuple(
-                    name
-                    for name in names
-                    if not name.endswith(
-                        ("mlp.experts.gate_up_proj", "mlp.experts.down_proj")
-                    )
-                )
+                names = without_expert_banks(names)
             if projection_provider is not None:
                 from ...publisher_checkpoint.storage import freeze
 

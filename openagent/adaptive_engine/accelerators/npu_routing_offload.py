@@ -322,12 +322,6 @@ class OpenVINONPUBackend:
             self._closed = True
             self._closing = False
 
-    def forward_sync(self, layer_id: int, hidden: np.ndarray) -> Optional[np.ndarray]:
-        """Synchronous inference for layers where async is not needed."""
-        if self.submit_async(layer_id, hidden):
-            return self.collect(layer_id)
-        return None
-
     def stats(self) -> dict:
         with self._lock:
             return {
@@ -632,14 +626,6 @@ class Phase1HNPUSession(BaseSessionDelegationMixin):
         ):
             raise ValueError("finite rank-two routing hidden rows required")
         self._dispatch.submit_async(layer_id, hidden)
-
-    def collect_routing(self, layer_id: int) -> Optional[np.ndarray]:
-        """Collect NPU routing logits for layer_id (may block briefly)."""
-        return self._dispatch.collect(layer_id)
-
-    def route_sync(self, layer_id: int, hidden: np.ndarray) -> np.ndarray:
-        """Synchronous routing (submit + collect + CPU fallback)."""
-        return self._dispatch.forward(layer_id, hidden)
 
     # -- generation ------------------------------------------------------------
 

@@ -64,7 +64,7 @@ class ModelDownloader:
             raise ValueError("Model manifest cannot be a link.")
         if self.manifest_path.exists():
             try:
-                with open(self.manifest_path) as f:
+                with open(self.manifest_path, encoding="utf-8") as f:
                     document = json.load(f)
                     return document if isinstance(document, dict) else {}
             except (json.JSONDecodeError, IOError):

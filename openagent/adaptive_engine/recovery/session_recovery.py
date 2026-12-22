@@ -1,7 +1,7 @@
 """Bounded token-replay checkpoints; these do not serialize native caches."""
 
 from dataclasses import dataclass
-from ..engine_checks import file_stat_stamp
+from ..engine_checks import file_stat_stamp, open_nofollow_readonly
 from ..engine_checks import unique_pairs_hook
 import hashlib
 import hmac
@@ -134,13 +134,7 @@ def load_replay_checkpoint(source, *, max_tokens):
     if type(max_tokens) is not int or max_tokens <= 0:
         raise ValueError("positive replay token budget required")
     path = _path(source)
-    descriptor = os.open(
-        path,
-        os.O_RDONLY
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-        | getattr(os, "O_NOFOLLOW", 0),
-    )
+    descriptor = open_nofollow_readonly(path)
     try:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):

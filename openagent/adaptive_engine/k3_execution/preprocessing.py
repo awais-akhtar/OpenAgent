@@ -4,7 +4,7 @@ import math
 import sys
 
 import numpy as np
-from ..failure_reporting import add_failure_note, failure_summary
+from ..failure_reporting import add_failure_note, close_owned, failure_summary
 
 
 def preprocess_images(images, *, max_bytes=256 * 1024 * 1024, cancelled=None):
@@ -148,30 +148,7 @@ def preprocess_images(images, *, max_bytes=256 * 1024 * 1024, cancelled=None):
             # These PIL objects own decoder/resizer resources.  In particular,
             # cancellation after resize must not defer cleanup until cyclic or
             # implementation-specific garbage collection.
-            primary = sys.exc_info()[1]
-            cleanup_error = None
-            for owned in (resized, temporary_source):
-                if owned is None:
-                    continue
-                try:
-                    owned.close()
-                except BaseException as cleanup:
-                    if cleanup_error is None:
-                        cleanup_error = cleanup
-                    else:
-                        add_failure_note(
-                            cleanup_error,
-                            "additional K3 image cleanup failed: "
-                            + failure_summary(cleanup),
-                        )
-            if cleanup_error is not None:
-                if primary is not None:
-                    add_failure_note(
-                        primary,
-                        "K3 image cleanup failed: " + failure_summary(cleanup_error),
-                    )
-                else:
-                    raise cleanup_error
+            close_owned((resized, temporary_source), "K3 image", sys.exc_info()[1])
 
     for image in images:
         width, height = geometry(image)

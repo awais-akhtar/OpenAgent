@@ -15,9 +15,7 @@ import stat
 
 import numpy as np
 
-from .adapters import NativeExecutorAdapter, TorchCausalAdapter, reader_from_options
 from .cache_readers import detached
-from .local_transformers import LocalTransformersFactory
 from .runner import digest_file, pinned_artifacts
 
 
@@ -363,15 +361,6 @@ def k3_text_forward(executor, token_ids):
     )
 
 
-def create_k3_cache_reader(*, schema, options):
-    return K3ExecutionCacheReader(
-        options["execution_config"],
-        schema,
-        fla=options.get("physical_fla_cache", False),
-        evidence_schema=options.get("evidence_schema"),
-    )
-
-
 def observation_options(options, config, metadata):
     policy = options.get("observations")
     if policy is None:
@@ -405,23 +394,6 @@ def observation_options(options, config, metadata):
             "complete executed K3 observation schema without empty placeholders required"
         )
     return policy
-
-
-def observed_text_forward(policy):
-    def forward(executor, tokens):
-        executor._comparison_observations = None
-        try:
-            with executor.observation_scope(**policy) as recorder:
-                logits = k3_text_forward(executor, tokens)
-                executor._comparison_observations = dict(
-                    recorder.export(rows=len(tokens))
-                )
-                return logits
-        except BaseException:
-            executor._comparison_observations = None
-            raise
-
-    return forward
 
 
 def verify_checkpoint(root, path, pins):
@@ -701,70 +673,3 @@ def k3_metadata(value, config, *, fla=False):
     metadata["execution_scope"] = "text-tokens-only"
     metadata["execution_config"] = asdict(config)
     return metadata
-
-
-def create_k3_candidate_adapter(*, offline_root, options):
-    factory = K3CandidateFactory(offline_root, options)
-    fla = bool({"fla_policy", "metal_policy"} & options.keys())
-    metadata = k3_metadata(options["metadata"], factory.config, fla=fla)
-    if metadata.get("authoritative") is True:
-        raise ValueError(
-            "original K3Execution candidate is not an authoritative vendor oracle"
-        )
-    observations = observation_options(options, factory.config, metadata)
-    kwargs = {}
-    if fla:
-        import torch
-
-        kwargs["torch"] = torch
-    return NativeExecutorAdapter(
-        factory,
-        metadata,
-        cache_reader=K3ExecutionCacheReader(
-            factory.config,
-            metadata["cache_schema"],
-            fla=fla,
-            evidence_schema=metadata.get("evidence_schema"),
-        ),
-        forward_call=k3_text_forward
-        if observations is None
-        else observed_text_forward(observations),
-        close_call=options.get("close_call"),
-        **kwargs,
-    )
-
-
-def create_k3_authoritative_adapter(*, offline_root, options):
-    """Local unchanged vendor loader plus REQUIRED explicit observed-state reader.
-
-    Uses existing authorized/pinned LocalTransformersFactory. If its auto-model
-    entry point or actual compressed vendor cache is unavailable, fail, not alias
-    to K3Execution or fabricate state from expanded KV.
-    """
-    config = config_from_mapping(options["execution_config"])
-    fla = options.get("physical_fla_cache", False)
-    metadata = k3_metadata(options["metadata"], config, fla=fla)
-    if (
-        metadata.get("authoritative") is not True
-        or metadata.get("unchanged") is not True
-    ):
-        raise ValueError(
-            "authoritative K3 factory requires reviewed unchanged vendor provenance"
-        )
-    reader = reader_from_options(options)
-    if reader is None:
-        raise ValueError(
-            "K3 authoritative factory requires explicit observed compressed/KDA cache reader"
-        )
-    factory = LocalTransformersFactory(offline_root, options)
-    return TorchCausalAdapter(
-        factory,
-        metadata,
-        cache_reader=K3AuthoritativeCacheReader(
-            config, metadata["cache_schema"], reader, fla=fla
-        ),
-        input_device=options.get("input_device"),
-        position_ids=options.get("position_ids", True),
-        cache_position=options.get("cache_position", False),
-        forward_call=options.get("forward_call"),
-    )

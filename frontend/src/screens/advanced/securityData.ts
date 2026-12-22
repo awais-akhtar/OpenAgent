@@ -2,7 +2,7 @@ import { advancedScreenEndpoints, type AdvancedRoute, type JsonRecord } from "..
 import { activeProject } from "../../api/projectContext";
 import { apiGet } from './common';
 
-export const securityTabEndpoints: Record<string, Record<string, string> | null> = {
+const securityTabEndpoints: Record<string, Record<string, string> | null> = {
   Overview: { status: "/api/security/status" },
   Access: { status: "/api/security/status", grants: "/api/security/shares", egress: "/api/security/egress" },
   Sessions: { sessions: "/api/auth/sessions" },

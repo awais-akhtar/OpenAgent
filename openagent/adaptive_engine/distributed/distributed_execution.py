@@ -1635,15 +1635,6 @@ class DistributedExecutionService:
             raise
 
     @_synchronize_root_preflight
-    def reset_session(self, session):
-        # `bool` is an `int` subclass and aliases handles 0/1 in dictionaries.
-        # Keep reset's ownership check consistent with every other public
-        # operation so `reset_session(True)` cannot reset session 1.
-        if type(session) is not int or session not in self._sessions:
-            raise ValueError("unknown distributed session")
-        self._request("reset", session=session)
-
-    @_synchronize_root_preflight
     def snapshot(self, session):
         if type(session) is not int or session not in self._sessions:
             raise ValueError("known distributed session required")

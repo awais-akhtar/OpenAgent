@@ -6,9 +6,7 @@ WGSL. Only the device and pipelines persist, never expert weights or buffers.
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import importlib
-from itertools import islice
 import os
 import threading
 
@@ -25,7 +23,7 @@ from .expert_kernels import (
     _finite_output,
     _lease,
     _validate_configuration,
-    _validate_routes,
+    _group_routes,
 )
 
 
@@ -179,16 +177,7 @@ class VulkanRoutedSwiGLUBackend:
             source, hidden_size, intermediate_size, dtype
         )
         batch = _finite_matrix(inputs, hidden)
-        try:
-            route_rows = list(islice(iter(route_batch), len(batch) + 1))
-        except TypeError:
-            raise TypeError("route_batch must be an iterable of route lists") from None
-        if len(route_rows) != len(batch):
-            raise ValueError("one route list is required for each input row")
-        grouped = OrderedDict()
-        for row, routes in enumerate(route_rows):
-            for key, weight in _validate_routes(routes, f"route_batch[{row}]"):
-                grouped.setdefault(key, []).append((row, weight))
+        grouped = _group_routes(route_batch, len(batch))
         with self._lock:
             if self._device is None:
                 raise RuntimeError(self._reason)

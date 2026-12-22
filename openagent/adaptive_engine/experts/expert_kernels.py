@@ -9,7 +9,7 @@ ownership of their buffers.
 from __future__ import annotations
 
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import math
 from itertools import islice
@@ -27,6 +27,7 @@ from typing import (
 
 import numpy as np
 
+from ..failure_reporting import clear_failure_tracebacks
 
 SUPPORTED_PAYLOAD_DTYPES = frozenset({"float32", "float16", "int8-row"})
 REGISTERED_PAYLOAD_DTYPES = SUPPORTED_PAYLOAD_DTYPES | {
@@ -301,17 +302,7 @@ class NumPyRoutedSwiGLUBackend:
             source, hidden_size, intermediate_size, dtype
         )
         batch = _finite_matrix(inputs, hidden_size)
-        try:
-            route_rows = list(islice(iter(route_batch), batch.shape[0] + 1))
-        except TypeError:
-            raise TypeError("route_batch must be an iterable of route lists") from None
-        if len(route_rows) != batch.shape[0]:
-            raise ValueError("one route list is required for each input row")
-
-        grouped: OrderedDict[str, list[tuple[int, float]]] = OrderedDict()
-        for row, routes in enumerate(route_rows):
-            for key, weight in _validate_routes(routes, f"route_batch[{row}]"):
-                grouped.setdefault(key, []).append((row, weight))
+        grouped = _group_routes(route_batch, batch.shape[0])
 
         output = np.zeros((batch.shape[0], hidden_size), dtype=np.float32)
         for key, assignments in grouped.items():
@@ -590,6 +581,105 @@ def _lease(source: ExpertPayloadSource, key: str) -> Iterator[memoryview]:
             yield view
         finally:
             view.release()
+
+
+def _group_routes(route_batch, rows: int) -> OrderedDict[str, list[tuple[int, float]]]:
+    """Group one validated route list per input row by expert key."""
+    try:
+        route_rows = list(islice(iter(route_batch), rows + 1))
+    except TypeError:
+        raise TypeError("route_batch must be an iterable of route lists") from None
+    if len(route_rows) != rows:
+        raise ValueError("one route list is required for each input row")
+    grouped: OrderedDict[str, list[tuple[int, float]]] = OrderedDict()
+    for row, routes in enumerate(route_rows):
+        for key, weight in _validate_routes(routes, f"route_batch[{row}]"):
+            grouped.setdefault(key, []).append((row, weight))
+    return grouped
+
+
+def _checked_route_batch(
+    source, inputs, route_batch, hidden_size: int
+) -> tuple[np.ndarray, list[list[tuple[str, float]]]]:
+    """Validate a payload source, input matrix and one route list per row.
+
+    Returns the contiguous float32 input matrix and the normalized routes.
+    """
+    if not isinstance(source, ExpertPayloadSource):
+        raise TypeError("source must implement acquire(key)")
+    batch = np.ascontiguousarray(_finite_matrix(inputs, hidden_size))
+    rows = list(islice(iter(route_batch), len(batch) + 1))
+    if len(rows) != len(batch):
+        raise ValueError("one route list is required per input row")
+    rows = [_validate_routes(row, "routes") for row in rows]
+    limit = float(np.finfo(np.float32).max)
+    for assignments in rows:
+        for _, weight in assignments:
+            if weight > limit:
+                raise ValueError("route weight must be representable as float32")
+    return batch, rows
+
+
+def _execute_direct_batch(
+    source: ExpertPayloadSource,
+    inputs,
+    route_batch,
+    *,
+    hidden_size: int,
+    intermediate_size: int,
+    payload_bytes: int,
+    kernel,
+    size_error: str,
+    invalid: dict[int, str],
+    nonfinite: str,
+    raw: bool = False,
+    errstate: dict[str, str] | None = None,
+    scratch: bool = True,
+) -> np.ndarray:
+    """Run a direct-byte kernel over every routed expert payload of a batch.
+
+    ``kernel(payload, x, weight, activation, out)`` returns a status: zero
+    succeeds, a status in ``invalid`` raises ValueError with that message and
+    any other raises ArithmeticError(``nonfinite``). With ``raw`` the kernel
+    receives each payload as a uint8 array instead of a memoryview, and
+    ``scratch`` supplies the shared float32 activation buffer. A kernel failure
+    is re-raised outside the lease and without its borrowed frames.
+    """
+    batch, rows = _checked_route_batch(source, inputs, route_batch, hidden_size)
+    output = np.zeros_like(batch)
+    activation = np.empty(intermediate_size, np.float32) if scratch else None
+    for row, routes in enumerate(rows):
+        for key, weight in routes:
+
+            def run(payload):
+                with np.errstate(**errstate) if errstate else nullcontext():
+                    return kernel(
+                        payload, batch[row], np.float32(weight), activation, output[row]
+                    )
+
+            failure = None
+            with _lease(source, key) as payload:
+                if payload.nbytes != payload_bytes:
+                    raise ValueError(size_error)
+                try:
+                    if raw:
+                        array = np.frombuffer(payload, np.uint8)
+                        try:
+                            status = run(array)
+                        finally:
+                            del array
+                    else:
+                        status = run(payload)
+                except BaseException as error:
+                    clear_failure_tracebacks(error)
+                    failure = error
+            if failure is not None:
+                raise failure from None
+            if status in invalid:
+                raise ValueError(invalid[status])
+            if status != 0:
+                raise ArithmeticError(nonfinite)
+    return output
 
 
 def _decode_payload(

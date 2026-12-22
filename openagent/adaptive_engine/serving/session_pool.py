@@ -69,7 +69,6 @@ class SessionLease:
         self._returning = False
         self._return_in_progress = False
         self._lock = threading.RLock()
-        self._acquired_at = time.monotonic()
 
     @property
     def session(self) -> Any:
@@ -479,14 +478,6 @@ class Phase2SessionPool:
                 raise primary
 
     # ---- telemetry ----------------------------------------------------------
-
-    @property
-    def idle_count(self) -> int:
-        with self._lock:
-            return sum(
-                not entry.busy and not entry.probing and not entry.retiring
-                for entry in self._all.values()
-            )
 
     @property
     def total_count(self) -> int:

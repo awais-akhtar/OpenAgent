@@ -871,14 +871,6 @@ class Scheduler:
             ).fetchone()
         return notification_row(row), created
 
-    def add_calendar_reminder_notification(
-        self, reminder: dict[str, Any], *, project: str, owner: str
-    ) -> dict[str, Any]:
-        """Insert one durable, idempotent in-app notification per calendar reminder."""
-        return self._store_calendar_reminder_notification(
-            reminder, project=project, owner=owner
-        )[0]
-
     def _store_calendar_reminder_notification(
         self, reminder: dict[str, Any], *, project: str, owner: str
     ) -> tuple[dict[str, Any], bool]:

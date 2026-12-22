@@ -8,7 +8,6 @@ or portable recovery integration.
 """
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 
 @dataclass
@@ -529,28 +528,6 @@ def validate_all_routes_complete() -> bool:
     for route in ALL_ROUTES:
         route.validate_complete_path()
     return True
-
-
-def get_route_for_tuple(
-    family: str,
-    model_type: str,
-    backend: str,
-    arithmetic: str,
-    source_format: str,
-    persisted_format: str,
-) -> Optional[FamilyRouteTrace]:
-    """Look up a route by exact tuple."""
-    for route in ALL_ROUTES:
-        if (
-            route.family == family
-            and route.model_type == model_type
-            and route.backend == backend
-            and route.arithmetic == arithmetic
-            and route.source_format == source_format
-            and route.persisted_format == persisted_format
-        ):
-            return route
-    return None
 
 
 if __name__ == "__main__":

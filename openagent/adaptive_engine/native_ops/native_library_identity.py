@@ -1,7 +1,7 @@
 """Content identities for explicitly supplied prebuilt native libraries."""
 
 from dataclasses import dataclass
-from ..engine_checks import file_stat_stamp
+from ..engine_checks import file_stat_stamp, open_nofollow_readonly
 import hashlib
 import os
 import stat
@@ -51,13 +51,7 @@ class NativeLibraryIdentity:
             raise ValueError("explicit prebuilt native library file required")
         digest = hashlib.sha256()
         expected = resolved.stat()
-        descriptor = os.open(
-            resolved,
-            os.O_RDONLY
-            | getattr(os, "O_BINARY", 0)
-            | getattr(os, "O_NOFOLLOW", 0)
-            | getattr(os, "O_NONBLOCK", 0),
-        )
+        descriptor = open_nofollow_readonly(resolved)
         try:
             if not stat.S_ISREG(os.fstat(descriptor).st_mode):
                 raise ValueError("regular opened native library required")

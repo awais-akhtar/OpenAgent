@@ -151,11 +151,6 @@ class LatencyHistogram:
             return float("inf")
 
     @property
-    def mean_ms(self) -> float:
-        with self._lock:
-            return self._sum_ms / max(1, self._total)
-
-    @property
     def count(self) -> int:
         with self._lock:
             return self._total
@@ -366,10 +361,6 @@ class Phase3TelemetryCollector:
         with self._lock:
             self._sources[name] = fn
 
-    def remove_source(self, name: str) -> None:
-        with self._lock:
-            self._sources.pop(name, None)
-
     # ---- scrape logic -------------------------------------------------------
 
     def scrape_once(self) -> None:
@@ -450,12 +441,6 @@ class Phase3TelemetryCollector:
     @property
     def registry(self) -> TelemetryRegistry:
         return self._registry
-
-    def prometheus_text(self) -> str:
-        return PrometheusTextFormatter().render(self._registry)
-
-    def json_snapshot(self) -> List[dict]:
-        return self._registry.to_json()
 
     def metrics(self) -> dict:
         with self._lock:

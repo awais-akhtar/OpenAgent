@@ -22,6 +22,7 @@ ROUTE_GROUP = "calendar"
 ROUTES = (
     ("GET", "/api/calendar/status"),
     ("GET", "/api/calendar/calendars"),
+    ("POST", "/api/calendar/calendars"),
     ("GET", "/api/calendar/events"),
     ("GET", "/api/calendar/events/{id}/occurrences"),
     ("POST", "/api/calendar/events"),

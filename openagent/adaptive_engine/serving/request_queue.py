@@ -31,7 +31,7 @@ import logging
 import math
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import IntEnum
 from typing import Dict, List, Optional
 
@@ -49,10 +49,6 @@ class RequestPriority(IntEnum):
     HIGH = 0
     NORMAL = 1
     LOW = 2
-
-    @classmethod
-    def from_int(cls, value: int) -> "RequestPriority":
-        return cls(max(0, min(2, value)))
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +137,6 @@ class _QueueEntry:
 
     request: BatchRequest
     priority: RequestPriority
-    inserted_at: float = field(default_factory=time.monotonic)
     expires_at: Optional[float] = None
     max_wait_s: Optional[float] = None
 
@@ -379,20 +374,6 @@ class Phase2RequestQueue:
                     self._dequeued += 1
                 if len(results) >= max_items:
                     break
-        return results
-
-    def peek(self, max_items: int = 8) -> List[BatchRequest]:
-        """Return requests without removing them."""
-        if type(max_items) is not int or max_items <= 0:
-            raise ValueError("positive peek batch size required")
-        self.expire_stale()
-        results: List[BatchRequest] = []
-        with self._lock:
-            for bucket in self._buckets:
-                for entry in bucket:
-                    if len(results) >= max_items:
-                        break
-                    results.append(entry.request)
         return results
 
     # ---- TTL expiry ---------------------------------------------------------

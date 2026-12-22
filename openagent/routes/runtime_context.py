@@ -3,12 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable
-
-from . import JsonRouteResult
-
-
-RouteCallable = Callable[[str, str, Any], JsonRouteResult | None]
 
 
 @dataclass(frozen=True)

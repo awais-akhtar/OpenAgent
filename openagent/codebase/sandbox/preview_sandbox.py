@@ -896,41 +896,6 @@ class RestrictedProcess:
         import msvcrt
         from ctypes import wintypes
 
-        class StartupInfo(ctypes.Structure):
-            _fields_ = [
-                ("cb", wintypes.DWORD),
-                ("lpReserved", wintypes.LPWSTR),
-                ("lpDesktop", wintypes.LPWSTR),
-                ("lpTitle", wintypes.LPWSTR),
-                *(
-                    (name, wintypes.DWORD)
-                    for name in (
-                        "dwX",
-                        "dwY",
-                        "dwXSize",
-                        "dwYSize",
-                        "dwXCountChars",
-                        "dwYCountChars",
-                        "dwFillAttribute",
-                        "dwFlags",
-                    )
-                ),
-                ("wShowWindow", wintypes.WORD),
-                ("cbReserved2", wintypes.WORD),
-                ("lpReserved2", ctypes.c_void_p),
-                ("hStdInput", wintypes.HANDLE),
-                ("hStdOutput", wintypes.HANDLE),
-                ("hStdError", wintypes.HANDLE),
-            ]
-
-        class ProcessInformation(ctypes.Structure):
-            _fields_ = [
-                ("hProcess", wintypes.HANDLE),
-                ("hThread", wintypes.HANDLE),
-                ("dwProcessId", wintypes.DWORD),
-                ("dwThreadId", wintypes.DWORD),
-            ]
-
         command_line = subprocess.list2cmdline(command)
         if len(command_line) >= 1024:
             raise ValueError(
@@ -948,8 +913,8 @@ class RestrictedProcess:
             wintypes.DWORD,
             ctypes.c_void_p,
             wintypes.LPCWSTR,
-            ctypes.POINTER(StartupInfo),
-            ctypes.POINTER(ProcessInformation),
+            ctypes.POINTER(preview_launcher.StartupInfo),
+            ctypes.POINTER(preview_launcher.ProcessInformation),
         )
         advapi32.CreateProcessWithLogonW.restype = wintypes.BOOL
         for function, arguments, result in (
@@ -1004,11 +969,11 @@ class RestrictedProcess:
                 msvcrt.get_osfhandle(stream.fileno())
                 for stream in (stdin or nothing, stdout, stderr)
             ]
-            startup = StartupInfo()
-            startup.cb = ctypes.sizeof(StartupInfo)
+            startup = preview_launcher.StartupInfo()
+            startup.cb = ctypes.sizeof(preview_launcher.StartupInfo)
             startup.dwFlags = 0x100  # STARTF_USESTDHANDLES
             startup.hStdInput, startup.hStdOutput, startup.hStdError = handles
-            information = ProcessInformation()
+            information = preview_launcher.ProcessInformation()
             for item in handles:
                 os.set_handle_inheritable(item, True)
             try:

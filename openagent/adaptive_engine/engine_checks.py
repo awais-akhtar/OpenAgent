@@ -15,6 +15,35 @@ import uuid
 from typing import Any, Callable
 
 
+def require_explicit_device(device: Any, message: str) -> None:
+    """Reject anything but an explicit ``cuda``/``cuda:N``/``mps`` device name."""
+    if type(device) is not str or (
+        device not in ("cuda", "mps")
+        and not (device.startswith("cuda:") and device[5:].isdigit())
+    ):
+        raise ValueError(message)
+
+
+def admit_torch_device(torch, device: str, label: str = "") -> str:
+    """Return the explicit canonical ``cuda:N``/``mps`` device or reject it.
+
+    ``label`` names the caller in diagnostics (for example ``"GLM "``). The
+    requested accelerator is never replaced by another device.
+    """
+    if device.startswith("cuda"):
+        if not torch.cuda.is_available():
+            raise RuntimeError(f"requested {label}CUDA/HIP device unavailable")
+        index = (
+            int(device.split(":")[1]) if ":" in device else torch.cuda.current_device()
+        )
+        if index >= torch.cuda.device_count():
+            raise ValueError(f"requested {label}device index unavailable")
+        return "cuda:" + str(index)
+    if not torch.backends.mps.is_available():
+        raise RuntimeError(f"requested {label}Metal device unavailable")
+    return device
+
+
 def write_all(stream: Any, data: Any, *, chunk_bytes: int = 1024 * 1024) -> None:
     """Write a binary buffer completely, rejecting invalid or stalled progress."""
     if type(chunk_bytes) is not int or chunk_bytes <= 0:
@@ -144,6 +173,17 @@ def safe_path_component(value: Any) -> str:
     if component in {"", ".", ".."}:
         return "_" + component.replace(".", "_")
     return component
+
+
+def open_nofollow_readonly(path: Any) -> int:
+    """Open a file read-only without following a final symlink or blocking on a FIFO."""
+    return os.open(
+        path,
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0),
+    )
 
 
 def sync_directory(path: Any) -> None:

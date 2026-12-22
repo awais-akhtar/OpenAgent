@@ -514,7 +514,6 @@ def select_precision_plan(
         )
         current = chosen
         current_bytes = bytes_at_precision
-        current_penalty = 0.0
         for candidate in ordered:
             candidate_bytes = _node_storage_bytes(node, candidate, source_bits)
             savings = max(0, current_bytes - candidate_bytes)
@@ -525,7 +524,6 @@ def select_precision_plan(
             alternatives.append((ratio, savings, penalty, node.id, candidate))
             current = candidate
             current_bytes = candidate_bytes
-            current_penalty += penalty
     planned_bytes = sum(item.storage_bytes for item in selected.values())
     quality_penalty = 0.0
     for _, _, penalty, node_id, candidate in sorted(

@@ -343,12 +343,6 @@ class NativeSegmentExecutor:
                 "native library lacks Q4_0 leased exports; rebuild segment_executor.c"
             )
 
-    def q4_swiglu(self, hidden, payload, *, intermediate):
-        """Execute GGML Q4_0 expert banks without resident decoded weights."""
-        return self.quantized_swiglu(
-            hidden, payload, intermediate=intermediate, dtype="q4_0"
-        )
-
     def require_quantized(self, dtype):
         if type(dtype) is not str or dtype not in PACKED_BLOCK_BYTES:
             raise ValueError("unsupported native packed expert format")
@@ -415,100 +409,6 @@ class NativeSegmentExecutor:
                 intermediate,
                 C.c_char_p(packed),
                 len(packed),
-                out.ctypes.data,
-                out.size,
-                self.max_bytes,
-            )
-        )
-        return out
-
-    def apply_quantized(
-        self,
-        hidden,
-        payload,
-        accumulator,
-        ids,
-        weights,
-        *,
-        intermediate,
-        experts,
-        expert,
-        dtype,
-    ):
-        """Add one leased expert's selected routes to an owned accumulator."""
-        self.require_quantized(dtype)
-        intermediate = bounded_int(intermediate, "intermediate", maximum=_MAX_U64)
-        experts = bounded_int(experts, "experts", maximum=_MAX_U64)
-        if type(expert) is not int or not 0 <= expert < experts:
-            raise ValueError("valid expert index required")
-        x = np.asarray(hidden)
-        routes, coefficients = np.asarray(ids), np.asarray(weights)
-        if (
-            x.ndim != 2
-            or not all(x.shape)
-            or x.shape[1] % 32
-            or intermediate % 32
-            or x.dtype != np.dtype("float32")
-            or routes.ndim != 2
-            or routes.shape[0] != x.shape[0]
-            or not 1 <= routes.shape[1] <= experts
-            or routes.dtype.kind not in "iu"
-            or coefficients.shape != routes.shape
-            or coefficients.dtype != np.dtype("float32")
-        ):
-            raise ValueError("invalid block-aligned hidden matrix or expert routes")
-        view = memoryview(payload)
-        expected = 3 * x.shape[1] * intermediate // 32 * PACKED_BLOCK_BYTES[dtype]
-        scratch = 4 * (5 * x.size + intermediate + x.shape[1]) + 24 * routes.size
-        if not view.c_contiguous or view.nbytes != expected:
-            raise ValueError("exact contiguous packed expert payload required")
-        if expected + scratch > self.max_bytes:
-            raise NativeExecutionError(5)
-        if np.any(routes < 0) or np.any(routes >= experts):
-            raise ValueError("invalid expert route indices")
-        x = _array(x, x.shape, self.max_bytes, "hidden")
-        current = _array(accumulator, x.shape, self.max_bytes, "accumulator")
-        routes = np.array(routes, order="C", copy=True)
-        if np.any(routes < 0) or np.any(routes >= experts):
-            raise ValueError("invalid owned expert route indices")
-        routes = routes.astype(np.uint64, copy=False)
-        coefficients = np.array(coefficients, dtype=np.float32, order="C", copy=True)
-        if (
-            not np.isfinite(x).all()
-            or not np.isfinite(current).all()
-            or np.any(routes >= experts)
-            or not np.isfinite(coefficients).all()
-            or np.any(coefficients < 0)
-            or np.any(coefficients > 1)
-        ):
-            raise ValueError("invalid owned expert apply inputs")
-        for route in routes:
-            if len(set(map(int, route))) != routes.shape[1]:
-                raise ValueError("duplicate experts in an owned route row")
-        packed = view.tobytes()
-        out = np.empty_like(x)
-        function = (
-            self._apply_q4
-            if dtype == "q4_0"
-            else self._apply_q8
-            if dtype == "q8_0"
-            else getattr(self, "_apply_" + dtype)
-        )
-        self._check(
-            function(
-                _tensor(x),
-                len(x),
-                x.shape[1],
-                intermediate,
-                routes.ctypes.data,
-                coefficients.ctypes.data,
-                routes.size,
-                routes.shape[1],
-                experts,
-                expert,
-                C.c_char_p(packed),
-                len(packed),
-                _tensor(current),
                 out.ctypes.data,
                 out.size,
                 self.max_bytes,

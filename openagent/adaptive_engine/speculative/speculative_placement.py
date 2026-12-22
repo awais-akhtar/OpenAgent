@@ -412,11 +412,6 @@ class SpeculativePlacementEngine:
         self._scheduler = TierPlacementScheduler()
         self._lock = threading.Lock()
 
-    def bind_store(self, store: Any) -> None:
-        """Attach or replace the expert store."""
-        with self._lock:
-            self.store = store
-
     def on_token_routed(self, layer_id: int, expert_ids: Sequence[str]) -> None:
         """Handle one routing event.
 

@@ -2,7 +2,11 @@
 
 import hashlib
 import importlib
-from ...engine_checks import canonical_json_bytes
+from ...engine_checks import (
+    admit_torch_device,
+    canonical_json_bytes,
+    require_explicit_device,
+)
 import math
 import threading
 from contextlib import nullcontext
@@ -10,7 +14,11 @@ from types import SimpleNamespace
 from uuid import uuid4
 import numpy as np
 from .independent_glm5_next import Glm5NextTextContract, tensor_layout
-from ..inkling.torch_inkling_decoder import TorchInklingDecoder
+from ..inkling.torch_inkling_decoder import (
+    TorchInklingDecoder,
+    bounded_token_batch,
+    load_device_text_decoder,
+)
 from .device_glm5_forward import glm5_device_forward
 from ...accelerators.device_logits import device_logits
 from ...accelerators.device_execution_policy import admit_no_fallback, admit_fp32
@@ -65,11 +73,7 @@ class TorchGlm5NextDecoder(TorchInklingDecoder):
             raise ValueError(
                 "explicit GLM accelerator memory and snapshot limits required"
             )
-        if type(device) is not str or (
-            device not in ("cuda", "mps")
-            and not (device.startswith("cuda:") and device[5:].isdigit())
-        ):
-            raise ValueError("explicit GLM CUDA/HIP or Metal device required")
+        require_explicit_device(device, "explicit GLM CUDA/HIP or Metal device required")
         shapes, self._slots = tensor_layout(c)
         supplied = {}
         self.expert_provider = expert_provider
@@ -186,19 +190,7 @@ class TorchGlm5NextDecoder(TorchInklingDecoder):
             digest.update(name.encode())
             digest.update(memoryview(admitted[name]).cast("B"))
         torch = importlib.import_module("torch")
-        if device.startswith("cuda"):
-            if not torch.cuda.is_available():
-                raise RuntimeError("requested GLM CUDA/HIP device unavailable")
-            index = (
-                torch.cuda.current_device()
-                if device == "cuda"
-                else int(device.split(":")[1])
-            )
-            if index >= torch.cuda.device_count():
-                raise ValueError("GLM device index unavailable")
-            device = "cuda:" + str(index)
-        elif not torch.backends.mps.is_available():
-            raise RuntimeError("requested GLM Metal device unavailable")
+        device = admit_torch_device(torch, device, "GLM ")
         self.torch, self.device = torch, device
         self.weights = {
             name: torch.tensor(value, device=device, dtype=torch.float32)
@@ -273,11 +265,6 @@ class TorchGlm5NextDecoder(TorchInklingDecoder):
                 "GLM5 external device expert/projection providers are disabled "
                 "until source checkpoint content identity is shared"
             )
-        from ...native_ops.native_checkpoint import (
-            read_native_text_checkpoint,
-            _finish_decoder,
-        )
-
         def select(config, inventory):
             c = Glm5NextTextContract.parse(config)
             shapes, _ = tensor_layout(c)
@@ -359,25 +346,18 @@ class TorchGlm5NextDecoder(TorchInklingDecoder):
                 )
             return tuple(canonical[name][0] for name in sorted(selected))
 
-        config, weights = read_native_text_checkpoint(
+        return load_device_text_decoder(
+            cls,
             directory,
-            model_type="glm5_next_text",
+            "glm5_next_text",
+            select,
+            _SOURCE_ADMISSION,
+            device=device,
             max_weight_bytes=max_weight_bytes,
+            max_bytes=max_bytes,
             read_limits=read_limits,
             cancel=cancel,
-            tensor_selection=select,
-            source_backend="device",
-        )
-        return _finish_decoder(
-            cls(
-                config,
-                weights,
-                device=device,
-                max_bytes=max_bytes,
-                _source_admission=_SOURCE_ADMISSION,
-                **options,
-            ),
-            cancel,
+            **options,
         )
 
     def forward(
@@ -394,20 +374,10 @@ class TorchGlm5NextDecoder(TorchInklingDecoder):
         with self._lock:
             self._check()
             self._cancel()
-            ids = np.asarray(token_ids)
             c = self.contract
-            if ids.ndim == 1:
-                ids = ids[None, :]
-            if (
-                ids.ndim != 2
-                or not all(ids.shape)
-                or ids.dtype.kind not in "iu"
-                or ids.shape[0] > 128
-                or ids.shape[1] > 4096
-                or np.any(ids < 0)
-                or np.any(ids >= c.vocab_size)
-            ):
-                raise ValueError("bounded GLM integer token batch required")
+            ids = bounded_token_batch(
+                token_ids, c.vocab_size, "bounded GLM integer token batch required"
+            )
             if (
                 attention_mask is not None
                 or position_ids is not None

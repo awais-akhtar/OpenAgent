@@ -274,24 +274,6 @@ def _declared_parameter_count(source: str, symbol: str) -> int | None:
     return _parameter_count(source[opening + 1 : closing])
 
 
-def _definition_parameter_counts(source: str, symbol: str) -> tuple[int, ...]:
-    counts = []
-    pattern = re.compile(r"\b" + re.escape(symbol) + r"\s*\(")
-    for occurrence in pattern.finditer(source):
-        opening = source.find("(", occurrence.start())
-        closing = _matching_parenthesis(source, opening)
-        if closing is None:
-            continue
-        after = closing + 1
-        while after < len(source) and source[after].isspace():
-            after += 1
-        if after < len(source) and source[after] == "{":
-            count = _parameter_count(source[opening + 1 : closing])
-            if count is not None:
-                counts.append(count)
-    return tuple(counts)
-
-
 _CALLING_CONVENTIONS = r"OA_CALL|__cdecl|__stdcall|WINAPI|CALLBACK"
 
 

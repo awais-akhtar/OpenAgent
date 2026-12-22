@@ -74,7 +74,6 @@ class ForwardSlot:
     session: Any  # Phase 1 session (duck-typed)
     context_ids: List[int] = field(default_factory=list)
     prefill_done: bool = False
-    kv_prefix_used: bool = False
     created_at: float = field(default_factory=time.monotonic)
     steps: int = 0
     last_token: Optional[int] = None
@@ -393,15 +392,6 @@ class Phase2ForwardBridge:
                 close_fn()
             self._slots.pop(request_id)
             self._session_closes += 1
-
-    def release_slot(self, request_id: str) -> None:
-        """Public release — call when a request finishes or is cancelled."""
-        with self._lock:
-            if self._active:
-                raise RuntimeError(
-                    "cannot release a forward slot from its active callback"
-                )
-            self._release_slot(request_id)
 
     def close_all(self) -> None:
         """Release all active slots (call on service shutdown)."""

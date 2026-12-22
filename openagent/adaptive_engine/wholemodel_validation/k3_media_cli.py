@@ -58,22 +58,30 @@ def _publish_report(path, report):
         Path(name).unlink(missing_ok=True)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(
-        description="Pinned complete K3 processor-media comparison"
-    )
+def run_media_cli(argv, description, run_media_configuration, passed):
+    """Parse the pinned media-comparison arguments, run it, and publish the report."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("configuration", type=Path)
     parser.add_argument("--configuration-sha256", required=True)
     parser.add_argument("--offline-root", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args(argv)
     configuration = _read_configuration(args.configuration, args.configuration_sha256)
-    from .k3_media import run_media_configuration
-
     report = run_media_configuration(configuration, offline_root=args.offline_root)
     report["configuration_sha256"] = args.configuration_sha256
     _publish_report(args.report, report)
-    return 0 if report["status"] == "passed" else 1
+    return 0 if passed(report) else 1
+
+
+def main(argv=None):
+    from .k3_media import run_media_configuration
+
+    return run_media_cli(
+        argv,
+        "Pinned complete K3 processor-media comparison",
+        run_media_configuration,
+        lambda report: report["status"] == "passed",
+    )
 
 
 if __name__ == "__main__":

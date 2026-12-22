@@ -9,22 +9,17 @@ input/output and Python routing metadata are accounted for separately.
 from __future__ import annotations
 
 import math
-from itertools import islice
 
 import numpy as np
 
 from .expert_kernels import (
-    ExpertPayloadSource,
     KernelBackendInfo,
     KernelCapabilities,
     KernelEvidence,
     execute_single_token,
-    _finite_matrix,
-    _lease,
-    _validate_routes,
+    _execute_direct_batch,
 )
 from .q8_0_expert import DTYPE, _positive, _shapes, payload_size
-from ..failure_reporting import clear_failure_tracebacks as _clear_failure_tracebacks
 
 try:
     import numba as _numba
@@ -170,50 +165,18 @@ class NativeQ8_0ExpertBackend:
             raise MemoryError("Q8_0 activation scratch exceeds max_scratch_bytes")
         if dtype != DTYPE:
             raise ValueError("unsupported Q8_0 dtype")
-        if not isinstance(source, ExpertPayloadSource):
-            raise TypeError("source must implement acquire(key)")
-        batch = np.ascontiguousarray(_finite_matrix(inputs, hidden_size))
-        route_rows = list(islice(iter(route_batch), len(batch) + 1))
-        if len(route_rows) != len(batch):
-            raise ValueError("one route list is required per input row")
-        route_rows = [_validate_routes(row, "routes") for row in route_rows]
-        for assignments in route_rows:
-            for _, weight in assignments:
-                if weight > float(np.finfo(np.float32).max):
-                    raise ValueError("route weight must be representable as float32")
-        output = np.zeros_like(batch)
-        if not len(batch):
-            return output
-        activation = np.empty(intermediate_size, np.float32)
-        expected = payload_size(hidden_size, intermediate_size)
-        for row, assignments in enumerate(route_rows):
-            for key, weight in assignments:
-                failure = None
-                with _lease(source, key) as payload:
-                    if payload.nbytes != expected:
-                        raise ValueError("Q8_0 payload size mismatch")
-                    raw = np.frombuffer(payload, np.uint8)
-                    try:
-                        status = _compiled_loop(
-                            raw,
-                            batch[row],
-                            np.float32(weight),
-                            hidden_size,
-                            intermediate_size,
-                            activation,
-                            output[row],
-                        )
-                    except BaseException as error:
-                        # Preserve the original type without its borrowed argument frames.
-                        _clear_failure_tracebacks(error)
-                        failure = error
-                    finally:
-                        del raw
-                # Raise outside both except and lease: no implicit borrowed context survives.
-                if failure is not None:
-                    raise failure from None
-                if status == 1:
-                    raise ValueError("Q8_0 scales must be finite")
-                if status != 0:
-                    raise ArithmeticError("Q8_0 computation produced non-finite output")
-        return output
+        return _execute_direct_batch(
+            source,
+            inputs,
+            route_batch,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            payload_bytes=payload_size(hidden_size, intermediate_size),
+            kernel=lambda raw, x, weight, activation, out: _compiled_loop(
+                raw, x, weight, hidden_size, intermediate_size, activation, out
+            ),
+            size_error="Q8_0 payload size mismatch",
+            invalid={1: "Q8_0 scales must be finite"},
+            nonfinite="Q8_0 computation produced non-finite output",
+            raw=True,
+        )

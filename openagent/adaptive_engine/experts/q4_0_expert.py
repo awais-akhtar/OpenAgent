@@ -112,24 +112,29 @@ def decode_expert(payload, hidden_size, intermediate_size):
     return tuple(matrices)
 
 
-class Q4_0ExpertBackend:
-    """Direct-byte scalar baseline; never materializes decoded weight matrices."""
+class Q4DirectReferenceBackend:
+    """Direct-byte scalar baseline; never materializes decoded weight matrices.
 
-    NAME = "q4_0-reference"
+    Subclasses name their payload ``DTYPE`` and the module holding ``_DirectBackend``.
+    """
+
+    DTYPE = DTYPE
+    NATIVE_MODULE = "native_q4_0_expert"
 
     def __init__(self, *, max_scratch_bytes=64 * 1024 * 1024):
         self.max_scratch_bytes = _positive(max_scratch_bytes, "max_scratch_bytes")
 
     def _backend(self):
-        from .native_q4_0_expert import _DirectBackend
+        from importlib import import_module
 
-        return _DirectBackend(max_scratch_bytes=self.max_scratch_bytes)
+        native = import_module("." + self.NATIVE_MODULE, __package__)
+        return native._DirectBackend(max_scratch_bytes=self.max_scratch_bytes)
 
     def info(self):
         return self._backend().info()
 
     def execute(
-        self, source, inputs, routes, *, hidden_size, intermediate_size, dtype=DTYPE
+        self, source, inputs, routes, *, hidden_size, intermediate_size, dtype=None
     ):
         return self._backend().execute(
             source,
@@ -137,7 +142,7 @@ class Q4_0ExpertBackend:
             routes,
             hidden_size=hidden_size,
             intermediate_size=intermediate_size,
-            dtype=dtype,
+            dtype=self.DTYPE if dtype is None else dtype,
         )
 
     def execute_batch(
@@ -148,7 +153,7 @@ class Q4_0ExpertBackend:
         *,
         hidden_size,
         intermediate_size,
-        dtype=DTYPE,
+        dtype=None,
     ):
         return self._backend().execute_batch(
             source,
@@ -156,5 +161,9 @@ class Q4_0ExpertBackend:
             route_batch,
             hidden_size=hidden_size,
             intermediate_size=intermediate_size,
-            dtype=dtype,
+            dtype=self.DTYPE if dtype is None else dtype,
         )
+
+
+class Q4_0ExpertBackend(Q4DirectReferenceBackend):
+    NAME = "q4_0-reference"

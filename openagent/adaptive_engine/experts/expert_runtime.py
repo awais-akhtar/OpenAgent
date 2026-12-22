@@ -27,6 +27,25 @@ from ..engine_checks import int_at_least
 
 
 MANIFEST_FORMAT = "openagent.sparse-experts.v1"
+# Every dtype the packer can write; manifests additionally admit float16 payloads.
+PACKED_EXPERT_DTYPES = (
+    "float32",
+    "int8-row",
+    "int2-row",
+    "int3-grouped-g64",
+    "int4-row",
+    "int4-grouped-g64",
+    "mxfp4-e2m1-g32-ue8m0",
+    "q8_0",
+    "q8_1",
+    "q4_0",
+    "q4_1",
+    "q5_0",
+    "q5_1",
+    "fp8-e4m3-b128-f32",
+    "e8-lattice-caller-v1",
+    "iq3-format6-98-v1",
+)
 
 
 _unique_fields = unique_pairs_hook("duplicate sparse metadata field: ", with_key=True)
@@ -56,25 +75,7 @@ class ExpertLayer:
             raise ValueError("layer dimensions must be positive")
         if self.experts_used <= 0 or self.experts_used > len(self.regions):
             raise ValueError("experts_used must fit the declared expert set")
-        if self.dtype not in {
-            "float16",
-            "float32",
-            "int8-row",
-            "int2-row",
-            "int3-grouped-g64",
-            "int4-row",
-            "int4-grouped-g64",
-            "mxfp4-e2m1-g32-ue8m0",
-            "q8_0",
-            "q8_1",
-            "q4_0",
-            "q4_1",
-            "q5_0",
-            "q5_1",
-            "fp8-e4m3-b128-f32",
-            "e8-lattice-caller-v1",
-            "iq3-format6-98-v1",
-        }:
+        if self.dtype != "float16" and self.dtype not in PACKED_EXPERT_DTYPES:
             raise ValueError("unsupported expert payload dtype")
         if self.activation != "swiglu":
             raise ValueError("only the swiglu payload contract is executable")

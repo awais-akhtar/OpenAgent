@@ -493,39 +493,15 @@ class K3Execution:
         bank = (
             native_projections if arithmetic is None else arithmetic._projection_backend
         )
-        allowed = {
-            "q_proj",
-            "k_proj",
-            "v_proj",
-            "q_a_proj",
-            "q_b_proj",
-            "kv_a_proj_with_mqa",
-            "kv_b_proj",
-            "o_proj",
-            "f_a_proj",
-            "f_b_proj",
-            "b_proj",
-            "g_proj",
-            "gate_proj",
-            "up_proj",
-            "down_proj",
-            "w1",
-            "w2",
-            "w3",
-            "lm_head",
-        }
-        allowed.update(
-            {
-                "wqkv",
-                "wo",
-                "fc0",
-                "fc1",
-                "0",
-                "2",
-                "embed_tokens",
-                "routed_expert_down_proj",
-                "routed_expert_up_proj",
-            }
+        from ..publisher_checkpoint.contracts import (
+            K3_MAPPED_PROJECTION_NAMES,
+            K3_PROJECTION_NAMES,
+        )
+
+        allowed = (
+            K3_PROJECTION_NAMES
+            | K3_MAPPED_PROJECTION_NAMES
+            | {"0", "2", "embed_tokens"}
         )
         for name in sharded:
             if (

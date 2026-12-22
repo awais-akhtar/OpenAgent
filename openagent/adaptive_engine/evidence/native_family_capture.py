@@ -24,6 +24,8 @@ from uuid import uuid4
 
 from .device_capture import (
     CaptureError,
+    compile_segment_runtime,
+    parse_capture_prompt_ids,
     DEFAULT_EVIDENCE,
     DEFAULT_RECEIPTS,
     _pin,
@@ -90,6 +92,83 @@ def compile_native_text_kernel(family: str, directory: str | Path) -> Path:
         "glm5-next": "native_glm5_next.c",
     }[family]
     return compile_native_source(source_name, family, directory)
+
+
+def text_capture_cli_options(args) -> dict[str, Any]:
+    """Map the shared text-capture CLI options onto ``capture_*_route`` keywords."""
+    return {
+        "source_format": args.source_format,
+        "backend": args.backend,
+        "device": args.device,
+        "prompt_ids": parse_capture_prompt_ids(args.prompt_ids),
+        "max_tokens": args.max_tokens,
+        "recovery_tokens": args.recovery_tokens,
+        "context_tokens": args.context_tokens,
+        "max_weight_bytes": args.max_weight_bytes,
+        "max_runtime_bytes": args.max_runtime_bytes,
+        "case_id": args.case_id,
+        "tolerance": args.tolerance,
+        "evidence_root": args.evidence_root,
+        "receipts_path": args.receipts,
+    }
+
+
+def resolve_text_capture_libraries(args, family: str, label: str):
+    """Validate the CLI library options for one backend and build what is missing.
+
+    Returns ``(library, runtime_library)``; ``label`` names the family in the
+    device-route rejection message.
+    """
+    if args.backend in ("native", "public-range"):
+        if args.device is not None:
+            raise CaptureError("--device applies only to --backend device")
+        if args.library is not None and args.build_directory is not None:
+            raise CaptureError("choose --library or --build-directory, not both")
+        if args.backend == "native" and (
+            args.runtime_library is not None
+            or args.build_runtime_directory is not None
+        ):
+            raise CaptureError(
+                "Segment/Edge runtime options apply only to --backend public-range"
+            )
+        if args.library is None and args.build_directory is None:
+            raise CaptureError(
+                "compiled native library required; pass --library or --build-directory"
+            )
+        library = (
+            args.library
+            if args.library is not None
+            else compile_native_text_kernel(family, args.build_directory)
+        )
+        if args.backend != "public-range":
+            return library, None
+        if (
+            args.runtime_library is not None
+            and args.build_runtime_directory is not None
+        ):
+            raise CaptureError(
+                "choose --runtime-library or --build-runtime-directory, not both"
+            )
+        if args.runtime_library is None and args.build_runtime_directory is None:
+            raise CaptureError(
+                "public-range requires --runtime-library or --build-runtime-directory"
+            )
+        runtime_library = (
+            args.runtime_library
+            if args.runtime_library is not None
+            else compile_segment_runtime(args.build_runtime_directory)
+        )
+        return library, runtime_library
+    if (
+        args.library is not None
+        or args.build_directory is not None
+        or args.runtime_library is not None
+        or args.build_runtime_directory is not None
+    ):
+        raise CaptureError(f"{label} device candidate does not use a native C library")
+    if not args.device:
+        raise CaptureError("--backend device requires an explicit --device")
+    return None, None
 
 
 def compile_native_source(

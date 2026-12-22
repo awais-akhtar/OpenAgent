@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Iterable, Mapping
+from typing import Iterable, Mapping
 
 
 @dataclass(frozen=True)
@@ -56,13 +56,3 @@ class PaperSearch:
                 : max(1, limit)
             ]
         ]
-
-    def search_with_approved_fetch(
-        self, query: str, fetcher: Callable[[str], Iterable[Mapping[str, object]]]
-    ) -> list[PaperRecord]:
-        """Use an already-approved caller fetcher, then keep the results local."""
-
-        fetched = PaperSearch(fetcher(query)).records
-        return PaperSearch(
-            [record.to_dict() for record in [*self.records, *fetched]]
-        ).search(query)

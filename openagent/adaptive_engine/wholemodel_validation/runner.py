@@ -7,7 +7,7 @@ import copy
 import hashlib
 import importlib
 import json
-from ..engine_checks import canonical_json_bytes
+from ..engine_checks import canonical_json_bytes, open_nofollow_readonly
 import os
 import stat
 from pathlib import Path
@@ -31,13 +31,7 @@ def digest_file(path):
     if not stat.S_ISREG(before.st_mode):
         raise ValueError("regular pinned artifact required")
     digest = hashlib.sha256()
-    descriptor = os.open(
-        path,
-        os.O_RDONLY
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0),
-    )
+    descriptor = open_nofollow_readonly(path)
     try:
         if _stamp(os.fstat(descriptor)) != _stamp(before):
             raise ValueError("pinned artifact changed during opening")
@@ -417,24 +411,26 @@ def load_adapter(spec, root):
     )
 
 
+REQUIRED_ADAPTER_METADATA = (
+    "model_type",
+    "revision",
+    "config_sha256",
+    "weights_sha256",
+    "tokenizer_sha256",
+    "vocabulary_size",
+    "num_layers",
+    "dtype",
+    "implementation",
+    "implementation_revision",
+    "device",
+    "dependencies",
+    "cache_schema",
+)
+
+
 def metadata(adapter, spec, oracle=False):
     data = dict(adapter.metadata())
-    required = (
-        "model_type",
-        "revision",
-        "config_sha256",
-        "weights_sha256",
-        "tokenizer_sha256",
-        "vocabulary_size",
-        "num_layers",
-        "dtype",
-        "implementation",
-        "implementation_revision",
-        "device",
-        "dependencies",
-        "cache_schema",
-    )
-    if any(key not in data for key in required):
+    if any(key not in data for key in REQUIRED_ADAPTER_METADATA):
         raise ValueError("incomplete adapter metadata")
     if oracle and (
         data.get("authoritative") is not True or data.get("unchanged") is not True

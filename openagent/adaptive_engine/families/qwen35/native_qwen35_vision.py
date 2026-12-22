@@ -60,6 +60,20 @@ class NativeQwen35Vision:
         "merger.linear_fc2.weight": (24, 32),
         "merger.linear_fc2.bias": (24,),
     }
+    _block_shapes = {
+        "norm1.weight": (8,),
+        "norm1.bias": (8,),
+        "norm2.weight": (8,),
+        "norm2.bias": (8,),
+        "attn.qkv.weight": (24, 8),
+        "attn.qkv.bias": (24,),
+        "attn.proj.weight": (8, 8),
+        "attn.proj.bias": (8,),
+        "mlp.linear_fc1.weight": (16, 8),
+        "mlp.linear_fc1.bias": (16,),
+        "mlp.linear_fc2.weight": (8, 16),
+        "mlp.linear_fc2.bias": (8,),
+    }
 
     @classmethod
     def validate_config(cls, config, *, max_bytes):
@@ -174,23 +188,9 @@ class NativeQwen35Vision:
         self._text_weights = self.decoder.weights
         owners = []
         shapes = dict(self._shapes)
-        block_shapes = {
-            "norm1.weight": (8,),
-            "norm1.bias": (8,),
-            "norm2.weight": (8,),
-            "norm2.bias": (8,),
-            "attn.qkv.weight": (24, 8),
-            "attn.qkv.bias": (24,),
-            "attn.proj.weight": (8, 8),
-            "attn.proj.bias": (8,),
-            "mlp.linear_fc1.weight": (16, 8),
-            "mlp.linear_fc1.bias": (16,),
-            "mlp.linear_fc2.weight": (8, 16),
-            "mlp.linear_fc2.bias": (8,),
-        }
         for index in range(depth):
             shapes.update(
-                {"blocks." + str(index) + "." + k: v for k, v in block_shapes.items()}
+                {"blocks." + str(index) + "." + k: v for k, v in self._block_shapes.items()}
             )
         expected = {"model.visual." + k for k in shapes}
         if {k for k in tensors if k.startswith("model.visual.")} != expected:

@@ -14,6 +14,7 @@ from openagent.domain.assistant.context import ContextEngine
 from openagent.domain.media.media import MediaManager
 from openagent.infrastructure.persistence.models import AuditEvent, ChatMessage
 from openagent.infrastructure.persistence.storage import OpenAgentStore
+from openagent.infrastructure.util.files import file_stamp
 from openagent.infrastructure.util.hashing import sha256_hex
 from openagent.model_gateway import ModelGateway, ModelResult, ProviderUnavailableError
 
@@ -821,29 +822,15 @@ class ChatService(ConversationHistory):
                     raise InterruptedError("vision attachment loading cancelled")
                 current = path.stat()
 
-                def stamp(info):
-                    return (
-                        info.st_dev,
-                        info.st_ino,
-                        info.st_size,
-                        info.st_mtime_ns,
-                        info.st_ctime_ns,
-                    )
-
-                def content_identity(info):
-                    # Windows can report a small ctime discrepancy between a
-                    # still-open handle and a path lookup even when the file
-                    # identity/content is unchanged. The asset's stored hash
-                    # below is the content authority; retain identity, size,
-                    # and mtime checks here without treating that metadata-only
-                    # discrepancy as an attachment mutation.
-                    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
-
+                # Windows can report a small ctime discrepancy between an open
+                # handle and a path lookup, so ctime is only compared handle to
+                # handle; the stored content hash is the content authority.
                 expected_hash = (asset or {}).get("content_hash")
                 if (
                     len(data) != before.st_size
-                    or stamp(before) != stamp(after)
-                    or content_identity(before) != content_identity(current)
+                    or file_stamp(before, with_ctime=True)
+                    != file_stamp(after, with_ctime=True)
+                    or file_stamp(before) != file_stamp(current)
                     or type(expected_hash) is not str
                     or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
                     or sha256_hex(data) != expected_hash

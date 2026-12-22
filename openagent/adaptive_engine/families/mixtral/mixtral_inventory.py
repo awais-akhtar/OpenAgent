@@ -83,7 +83,11 @@ def publisher_contract(config, *, repository, revision):
 
 
 def admit_mixtral_inventory(config, inventory, *, context_tokens=None):
-    from .native_mixtral_decoder import configuration, GLOBAL_NAMES, LAYER_NAMES
+    from .native_mixtral_decoder import (
+        configuration,
+        LAYER_NAMES,
+        mixtral_weight_shapes,
+    )
 
     settings, capacity = configuration(config, context_tokens)
     raw_config = dict(config.to_dict() if hasattr(config, "to_dict") else config)
@@ -100,36 +104,10 @@ def admit_mixtral_inventory(config, inventory, *, context_tokens=None):
     source_dtype = {"float32": "F32", "float16": "F16", "bfloat16": "BF16"}
     if declared_dtype is not None and declared_dtype not in source_dtype:
         raise ValueError("unsupported declared Mixtral source dtype")
-    h, m, e, d = (
-        settings[name]
-        for name in (
-            "hidden_size",
-            "intermediate_size",
-            "num_local_experts",
-            "head_dim",
-        )
-    )
-    q, k = settings["num_attention_heads"] * d, settings["num_key_value_heads"] * d
-    global_shapes = dict(
-        zip(
-            GLOBAL_NAMES,
-            ((settings["vocab_size"], h), (h,), (settings["vocab_size"], h)),
-        )
-    )
+    h, m, e, d, q, k, global_shapes, shapes = mixtral_weight_shapes(settings)
     if settings["tie_word_embeddings"] and "lm_head.weight" not in inventory:
         global_shapes.pop("lm_head.weight")
     fused, split = dict(global_shapes), dict(global_shapes)
-    shapes = (
-        (h,),
-        (h,),
-        (q, h),
-        (k, h),
-        (k, h),
-        (h, q),
-        (e, h),
-        (e, 2 * m, h),
-        (e, h, m),
-    )
     for index in range(settings["num_hidden_layers"]):
         prefix = f"model.layers.{index}."
         for ordinal, (name, shape) in enumerate(zip(LAYER_NAMES, shapes)):

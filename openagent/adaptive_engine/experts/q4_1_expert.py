@@ -10,6 +10,7 @@ import struct
 
 import numpy as np
 from .expert_kernels import pack_expert_matrices, require_positive_int as _positive
+from .q4_0_expert import Q4DirectReferenceBackend
 
 DTYPE = "q4_1"
 BLOCK_WIDTH = 32
@@ -125,49 +126,7 @@ def decode_expert(payload, hidden_size, intermediate_size):
     return tuple(matrices)
 
 
-class Q4_1ExpertBackend:
-    """Direct-byte scalar baseline; never materializes decoded weight matrices."""
-
+class Q4_1ExpertBackend(Q4DirectReferenceBackend):
     NAME = "q4_1-reference"
-
-    def __init__(self, *, max_scratch_bytes=64 * 1024 * 1024):
-        self.max_scratch_bytes = _positive(max_scratch_bytes, "max_scratch_bytes")
-
-    def _backend(self):
-        from .native_q4_1_expert import _DirectBackend
-
-        return _DirectBackend(max_scratch_bytes=self.max_scratch_bytes)
-
-    def info(self):
-        return self._backend().info()
-
-    def execute(
-        self, source, inputs, routes, *, hidden_size, intermediate_size, dtype=DTYPE
-    ):
-        return self._backend().execute(
-            source,
-            inputs,
-            routes,
-            hidden_size=hidden_size,
-            intermediate_size=intermediate_size,
-            dtype=dtype,
-        )
-
-    def execute_batch(
-        self,
-        source,
-        inputs,
-        route_batch,
-        *,
-        hidden_size,
-        intermediate_size,
-        dtype=DTYPE,
-    ):
-        return self._backend().execute_batch(
-            source,
-            inputs,
-            route_batch,
-            hidden_size=hidden_size,
-            intermediate_size=intermediate_size,
-            dtype=dtype,
-        )
+    DTYPE = DTYPE
+    NATIVE_MODULE = "native_q4_1_expert"

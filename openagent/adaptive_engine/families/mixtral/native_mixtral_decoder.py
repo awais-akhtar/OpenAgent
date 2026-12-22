@@ -62,6 +62,50 @@ LAYER_NAMES = (
     "mlp.experts.down_proj",
 )
 GLOBAL_NAMES = ("model.embed_tokens.weight", "model.norm.weight", "lm_head.weight")
+
+
+def mixtral_weight_shapes(c):
+    """Return dims, global tensor shapes and per-layer tensor shapes."""
+    h, m, e, d = (
+        c[key]
+        for key in (
+            "hidden_size",
+            "intermediate_size",
+            "num_local_experts",
+            "head_dim",
+        )
+    )
+    q, k = c["num_attention_heads"] * d, c["num_key_value_heads"] * d
+    global_shapes = dict(
+        zip(GLOBAL_NAMES, ((c["vocab_size"], h), (h,), (c["vocab_size"], h)))
+    )
+    layer_shapes = (
+        (h,),
+        (h,),
+        (q, h),
+        (k, h),
+        (k, h),
+        (h, q),
+        (e, h),
+        (e, 2 * m, h),
+        (e, h, m),
+    )
+    return h, m, e, d, q, k, global_shapes, layer_shapes
+
+
+def check_streamed_expert_provider(provider, config, c, message):
+    from .mixtral_streamed_experts import MixtralStreamedExperts
+
+    if (
+        type(provider) is not MixtralStreamedExperts
+        or provider.runtime.manifest.fingerprint != mixtral_metadata_fingerprint(config)
+        or len(provider.layer_ids) != c["num_hidden_layers"]
+        or provider.hidden_size != c["hidden_size"]
+        or provider.intermediate_size != c["intermediate_size"]
+        or provider.expert_count != c["num_local_experts"]
+        or provider.selected_experts != c["num_experts_per_tok"]
+    ):
+        raise ValueError(message)
 ExpertFFN = C.CFUNCTYPE(
     C.c_int,
     C.c_void_p,
@@ -361,40 +405,11 @@ class NativeMixtralDecoder:
                 config, inventory, context_tokens=max_context
             )
             settings, _ = configuration(config, max_context)
-            h, m, e, d = (
-                settings[key]
-                for key in (
-                    "hidden_size",
-                    "intermediate_size",
-                    "num_local_experts",
-                    "head_dim",
-                )
-            )
-            q, k = (
-                settings["num_attention_heads"] * d,
-                settings["num_key_value_heads"] * d,
-            )
-            global_shapes = dict(
-                zip(
-                    GLOBAL_NAMES,
-                    ((settings["vocab_size"], h), (h,), (settings["vocab_size"], h)),
-                )
-            )
+            h, m, e, d, q, k, global_shapes, shapes = mixtral_weight_shapes(settings)
             if settings["tie_word_embeddings"] and "lm_head.weight" not in inventory:
                 global_shapes.pop("lm_head.weight")
             fused, split = dict(global_shapes), dict(global_shapes)
             keep_fused, keep_split = set(global_shapes), set(global_shapes)
-            shapes = (
-                (h,),
-                (h,),
-                (q, h),
-                (k, h),
-                (k, h),
-                (h, q),
-                (e, h),
-                (e, 2 * m, h),
-                (e, h, m),
-            )
             for index in range(settings["num_hidden_layers"]):
                 prefix = f"model.layers.{index}."
                 for ordinal, (name, shape) in enumerate(zip(LAYER_NAMES, shapes)):
@@ -520,50 +535,18 @@ class NativeMixtralDecoder:
         self._mask = None
         self._expert_error = None
         c = self.config
-        h, m, e, d = (
-            c[key]
-            for key in (
-                "hidden_size",
-                "intermediate_size",
-                "num_local_experts",
-                "head_dim",
-            )
-        )
-        q, k = c["num_attention_heads"] * d, c["num_key_value_heads"] * d
+        h, m, e, d, q, k, shapes, sizes = mixtral_weight_shapes(c)
         if expert_provider is not None:
-            from .mixtral_streamed_experts import MixtralStreamedExperts
-
-            if (
-                type(expert_provider) is not MixtralStreamedExperts
-                or expert_provider.runtime.manifest.fingerprint
-                != mixtral_metadata_fingerprint(config)
-                or len(expert_provider.layer_ids) != c["num_hidden_layers"]
-                or expert_provider.hidden_size != h
-                or expert_provider.intermediate_size != m
-                or expert_provider.expert_count != e
-                or expert_provider.selected_experts != c["num_experts_per_tok"]
-            ):
-                raise ValueError(
-                    "exact admitted streamed Mixtral expert geometry required"
-                )
+            check_streamed_expert_provider(
+                expert_provider,
+                config,
+                c,
+                "exact admitted streamed Mixtral expert geometry required",
+            )
             self._expert_identity = expert_provider.identity
             self._expert_bytes = expert_provider.max_bytes
             self.native_streamed_range_execution = True
             self.implementation = "compiled-c-mixtral-selected-packed-experts"
-        shapes = dict(
-            zip(GLOBAL_NAMES, ((c["vocab_size"], h), (h,), (c["vocab_size"], h)))
-        )
-        sizes = (
-            (h,),
-            (h,),
-            (q, h),
-            (k, h),
-            (k, h),
-            (h, q),
-            (e, h),
-            (e, 2 * m, h),
-            (e, h, m),
-        )
         for i in range(c["num_hidden_layers"]):
             shapes.update(
                 {
@@ -1172,8 +1155,3 @@ class NativeMixtralDecoder:
             )
             self._cache, self._position, self._mask = cache, self._position + t, mask
             return result
-
-    def padding_mask_snapshot(self):
-        with self._lock:
-            self._check_open()
-            return None if self._mask is None else self._mask.copy()

@@ -31,7 +31,6 @@ from ...segments.native_segment_executor import (
     NativeSegmentExecutor,
     RangeConfig,
     RangeLayer,
-    VERSION,
     _tensor,
     _array,
 )
@@ -42,6 +41,8 @@ from .native_olmoe_segments import (
     NativeOlmoeEdge,
     _budget,
     _bytes,
+    _range_config,
+    _composed_capacity,
     _shapes,
     _admit,
     _finite,
@@ -541,21 +542,7 @@ class NativeLeasedOlmoeSegmentEngine(NativeOlmoeSegmentEngine):
             source_inventory.assert_unchanged()
             descriptors = (RangeLayer * (end - begin))()
             owned = []
-            cfg = RangeConfig(
-                VERSION,
-                c.num_attention_heads,
-                c.num_key_value_heads,
-                c.num_experts_per_tok,
-                int(c.norm_topk_prob),
-                0,
-                c.hidden_size,
-                c.intermediate_size,
-                c.num_experts,
-                end - begin,
-                self.context_tokens,
-                c.rms_norm_eps,
-                c.rope_theta,
-            )
+            cfg = _range_config(c, end - begin, self.context_tokens)
             self._range = SimpleNamespace(
                 executor=self.executor, config=cfg, _layers=descriptors, _weights=owned
             )
@@ -668,14 +655,7 @@ class NativeLeasedOlmoeSegmentEngine(NativeOlmoeSegmentEngine):
                 raise MemoryError(
                     "one packed expert or exact-format scratch exceeds composed transfer budget"
                 )
-            capacity_limit = min(e.context_tokens for e in engines)
-            capacity = (
-                capacity_limit
-                if context_tokens is None
-                else bounded_int(
-                    context_tokens, "context_tokens", minimum=1, maximum=capacity_limit
-                )
-            )
+            capacity = _composed_capacity(engines, context_tokens)
             merged = cls.__new__(cls)
             merged.root, merged.config, merged.manifest = (
                 first.root,

@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-import sys
 from typing import Sequence
 
 from .device_capture import (
     CaptureError,
+    add_text_capture_arguments,
+    run_capture_command,
     DEFAULT_EVIDENCE,
     DEFAULT_RECEIPTS,
     compile_segment_runtime,
-    parse_capture_prompt_ids,
 )
-from .native_family_capture import capture_native_text_route, compile_native_text_kernel
+from .native_family_capture import (
+    capture_native_text_route,
+    compile_native_text_kernel,
+    text_capture_cli_options,
+)
 
 ADMITTED_MODEL_TYPES = ("qwen3_5_moe_text",)
 ADMITTED_SOURCE_FORMATS = ("F32", "F16", "BF16")
@@ -106,109 +109,85 @@ def add_qwen35_subparser(subparsers) -> None:
         help="build Segment/Edge runtime for public-range capture",
     )
     p.add_argument("--device", help="explicit CUDA/MPS device for device capture")
-    p.add_argument("--case-id")
-    p.add_argument("--prompt-ids", required=True, help="comma-separated token IDs")
-    p.add_argument("--max-tokens", type=int, default=4)
-    p.add_argument("--recovery-tokens", type=int, default=2)
-    p.add_argument("--context-tokens", type=int, default=64)
-    p.add_argument("--max-weight-bytes", type=int, default=128 * 1024**3)
-    p.add_argument("--max-runtime-bytes", type=int, default=32 * 1024**3)
-    p.add_argument("--tolerance", type=float, default=1e-3)
-    p.add_argument("--evidence-root", type=Path, default=DEFAULT_EVIDENCE)
-    p.add_argument("--receipts", type=Path, default=DEFAULT_RECEIPTS)
+    add_text_capture_arguments(p)
 
 
 def run_qwen35_subcommand(args) -> int:
-    try:
-        runtime_library = None
-        library = None
-        if args.backend == "native":
-            if (
-                args.device is not None
-                or args.runtime_library is not None
-                or args.build_runtime_directory is not None
-            ):
-                raise CaptureError(
-                    "device/runtime options do not apply to native capture"
-                )
-            if args.library is not None and args.build_directory is not None:
-                raise CaptureError("choose --library or --build-directory, not both")
-            if args.library is None and args.build_directory is None:
-                raise CaptureError("compiled native library required")
-            library = (
-                args.library
-                if args.library is not None
-                else compile_native_text_kernel("qwen35", args.build_directory)
-            )
-        elif args.backend == "device":
-            if args.library is not None or args.build_directory is not None:
-                raise CaptureError("device capture uses Torch, not native decoder")
-            if (
-                args.runtime_library is not None
-                or args.build_runtime_directory is not None
-            ):
-                raise CaptureError("device capture does not use Segment/Edge runtime")
-            if not args.device:
-                raise CaptureError("device capture requires --device")
-        else:  # public-range
-            if args.device is not None:
-                raise CaptureError(
-                    "public-range capture compares against Torch reference, not a device-placed candidate"
-                )
-            if args.library is not None and args.build_directory is not None:
-                raise CaptureError("choose --library or --build-directory, not both")
-            if args.library is None and args.build_directory is None:
-                raise CaptureError(
-                    "public-range capture requires compiled native library"
-                )
-            if (
-                args.runtime_library is not None
-                and args.build_runtime_directory is not None
-            ):
-                raise CaptureError(
-                    "choose --runtime-library or --build-runtime-directory, not both"
-                )
-            if args.runtime_library is None and args.build_runtime_directory is None:
-                raise CaptureError("public-range capture requires Segment/Edge runtime")
-            library = (
-                args.library
-                if args.library is not None
-                else compile_native_text_kernel("qwen35", args.build_directory)
-            )
-            runtime_library = (
-                args.runtime_library
-                if args.runtime_library is not None
-                else compile_segment_runtime(args.build_runtime_directory)
-            )
+    return run_capture_command(
+        lambda: _capture_from_args(args),
+        (CaptureError, ValueError, OSError, ImportError, RuntimeError),
+    )
 
-        prompt = _parse_prompt_ids(args.prompt_ids)
-        result = capture_qwen35_route(
-            args.checkpoint,
-            model_type=args.model_type,
-            source_format=args.source_format,
-            backend=args.backend,
-            library=library,
-            runtime_library=runtime_library,
-            device=args.device,
-            prompt_ids=prompt,
-            max_tokens=args.max_tokens,
-            recovery_tokens=args.recovery_tokens,
-            context_tokens=args.context_tokens,
-            max_weight_bytes=args.max_weight_bytes,
-            max_runtime_bytes=args.max_runtime_bytes,
-            case_id=args.case_id,
-            tolerance=args.tolerance,
-            evidence_root=args.evidence_root,
-            receipts_path=args.receipts,
+
+def _capture_from_args(args):
+    runtime_library = None
+    library = None
+    if args.backend == "native":
+        if (
+            args.device is not None
+            or args.runtime_library is not None
+            or args.build_runtime_directory is not None
+        ):
+            raise CaptureError(
+                "device/runtime options do not apply to native capture"
+            )
+        if args.library is not None and args.build_directory is not None:
+            raise CaptureError("choose --library or --build-directory, not both")
+        if args.library is None and args.build_directory is None:
+            raise CaptureError("compiled native library required")
+        library = (
+            args.library
+            if args.library is not None
+            else compile_native_text_kernel("qwen35", args.build_directory)
         )
-    except (CaptureError, ValueError, OSError, ImportError, RuntimeError) as error:
-        print("capture rejected: " + str(error), file=sys.stderr)
-        return 1
-    print(json.dumps(result, indent=1, sort_keys=True))
-    return 0
+    elif args.backend == "device":
+        if args.library is not None or args.build_directory is not None:
+            raise CaptureError("device capture uses Torch, not native decoder")
+        if (
+            args.runtime_library is not None
+            or args.build_runtime_directory is not None
+        ):
+            raise CaptureError("device capture does not use Segment/Edge runtime")
+        if not args.device:
+            raise CaptureError("device capture requires --device")
+    else:  # public-range
+        if args.device is not None:
+            raise CaptureError(
+                "public-range capture compares against Torch reference, not a device-placed candidate"
+            )
+        if args.library is not None and args.build_directory is not None:
+            raise CaptureError("choose --library or --build-directory, not both")
+        if args.library is None and args.build_directory is None:
+            raise CaptureError(
+                "public-range capture requires compiled native library"
+            )
+        if (
+            args.runtime_library is not None
+            and args.build_runtime_directory is not None
+        ):
+            raise CaptureError(
+                "choose --runtime-library or --build-runtime-directory, not both"
+            )
+        if args.runtime_library is None and args.build_runtime_directory is None:
+            raise CaptureError("public-range capture requires Segment/Edge runtime")
+        library = (
+            args.library
+            if args.library is not None
+            else compile_native_text_kernel("qwen35", args.build_directory)
+        )
+        runtime_library = (
+            args.runtime_library
+            if args.runtime_library is not None
+            else compile_segment_runtime(args.build_runtime_directory)
+        )
 
-
-_parse_prompt_ids = parse_capture_prompt_ids
+    return capture_qwen35_route(
+        args.checkpoint,
+        model_type=args.model_type,
+        library=library,
+        runtime_library=runtime_library,
+        **text_capture_cli_options(args),
+    )
 
 
 __all__ = [

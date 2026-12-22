@@ -7,7 +7,11 @@ No reference package, CPU arithmetic fallback or automatic compilation is used.
 
 import hashlib
 import importlib
-from ...engine_checks import canonical_json_bytes
+from ...engine_checks import (
+    admit_torch_device,
+    canonical_json_bytes,
+    require_explicit_device,
+)
 import math
 import threading
 from types import SimpleNamespace
@@ -16,7 +20,11 @@ from uuid import uuid4
 import numpy as np
 
 from .independent_glm_dsa import IndependentGlmDsaDecoder, yarn_magnitude
-from ..inkling.torch_inkling_decoder import TorchInklingDecoder
+from ..inkling.torch_inkling_decoder import (
+    TorchInklingDecoder,
+    bounded_token_batch,
+    load_device_text_decoder,
+)
 from ...accelerators.device_logits import device_logits
 from ...accelerators.device_execution_policy import admit_no_fallback, admit_fp32
 
@@ -58,11 +66,7 @@ class TorchGlmDsaDecoder(TorchInklingDecoder):
             raise ValueError("explicit GLM DSA device allocation budgets required")
         if type(max_snapshots) is not int or not 1 <= max_snapshots <= 64:
             raise ValueError("bounded GLM DSA snapshot inventory required")
-        if type(device) is not str or (
-            device not in ("cuda", "mps")
-            and not (device.startswith("cuda:") and device[5:].isdigit())
-        ):
-            raise ValueError("explicit GLM DSA CUDA/HIP or Metal device required")
+        require_explicit_device(device, "explicit GLM DSA CUDA/HIP or Metal device required")
         supplied = dict(tensors)
         shapes = dict(inventory.tensor_shapes)
         self.expert_provider = expert_provider
@@ -118,19 +122,7 @@ class TorchGlmDsaDecoder(TorchInklingDecoder):
             digest.update(name.encode())
             digest.update(memoryview(admitted[name]).cast("B"))
         torch = importlib.import_module("torch")
-        if device.startswith("cuda"):
-            if not torch.cuda.is_available():
-                raise RuntimeError("requested GLM DSA CUDA/HIP device unavailable")
-            index = (
-                torch.cuda.current_device()
-                if device == "cuda"
-                else int(device.split(":")[1])
-            )
-            if index >= torch.cuda.device_count():
-                raise ValueError("GLM DSA device index unavailable")
-            device = "cuda:" + str(index)
-        elif not torch.backends.mps.is_available():
-            raise RuntimeError("requested GLM DSA Metal device unavailable")
+        device = admit_torch_device(torch, device, "GLM DSA ")
         self.torch, self.device, self.contract = torch, device, c
         if (
             expert_provider is not None
@@ -308,11 +300,6 @@ class TorchGlmDsaDecoder(TorchInklingDecoder):
                 "GLM-DSA packed experts lack checkpoint source-content identity; "
                 "device directory loading is restricted"
             )
-        from ...native_ops.native_checkpoint import (
-            read_native_text_checkpoint,
-            _finish_decoder,
-        )
-
         def select(config, records):
             inventory = IndependentGlmDsaDecoder(config, {}, _inventory_only=True)
             shapes = dict(inventory.tensor_shapes)
@@ -343,25 +330,18 @@ class TorchGlmDsaDecoder(TorchInklingDecoder):
                 raise MemoryError("GLM DSA checkpoint conversion exceeds admission")
             return tuple(sorted(shapes))
 
-        config, weights = read_native_text_checkpoint(
+        return load_device_text_decoder(
+            cls,
             directory,
-            model_type="glm_moe_dsa",
+            "glm_moe_dsa",
+            select,
+            _SOURCE_ADMISSION,
+            device=device,
             max_weight_bytes=max_weight_bytes,
+            max_bytes=max_bytes,
             read_limits=read_limits,
             cancel=cancel,
-            tensor_selection=select,
-            source_backend="device",
-        )
-        return _finish_decoder(
-            cls(
-                config,
-                weights,
-                device=device,
-                max_bytes=max_bytes,
-                _source_admission=_SOURCE_ADMISSION,
-                **options,
-            ),
-            cancel,
+            **options,
         )
 
     def _rotary(self, value, positions):
@@ -414,20 +394,10 @@ class TorchGlmDsaDecoder(TorchInklingDecoder):
             self._check()
             self._cancel()
             torch, c, w = self.torch, self.contract, self.weights
-            ids = np.asarray(token_ids)
-            if ids.ndim == 1:
-                ids = ids[None, :]
-            if (
-                ids.ndim != 2
-                or not all(ids.shape)
-                or ids.dtype.kind not in "iu"
-                or ids.shape[0] > 128
-                or ids.shape[1] > 4096
-                or np.any(ids < 0)
-                or np.any(ids >= c.vocab_size)
-                or type(use_cache) is not bool
-            ):
-                raise ValueError("bounded GLM DSA integer token batch required")
+            message = "bounded GLM DSA integer token batch required"
+            ids = bounded_token_batch(token_ids, c.vocab_size, message)
+            if type(use_cache) is not bool:
+                raise ValueError(message)
             batch, count = ids.shape
             start = self.position if use_cache else 0
             end = start + count

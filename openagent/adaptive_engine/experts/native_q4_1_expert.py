@@ -5,20 +5,15 @@ The native backend is unavailable without active Numba; no silent fallback.
 """
 
 import math
-from itertools import islice
-import traceback
 
 import numpy as np
 
 from .expert_kernels import (
-    ExpertPayloadSource,
     KernelBackendInfo,
     KernelCapabilities,
     KernelEvidence,
     execute_single_token,
-    _finite_matrix,
-    _lease,
-    _validate_routes,
+    _execute_direct_batch,
     _decode_binary16_le,
 )
 from .q4_1_expert import DTYPE, _positive, _shapes, payload_size
@@ -146,69 +141,23 @@ class _DirectBackend:
             raise MemoryError("Q4_1 activation scratch exceeds limit")
         if dtype != DTYPE:
             raise ValueError("unsupported Q4_1 dtype")
-        if not isinstance(source, ExpertPayloadSource):
-            raise TypeError("source must implement acquire(key)")
-        x = np.ascontiguousarray(_finite_matrix(inputs, hidden_size))
-        assignments = list(islice(iter(route_batch), len(x) + 1))
-        if len(assignments) != len(x):
-            raise ValueError("one route list required per input row")
-        assignments = [_validate_routes(row, "routes") for row in assignments]
-        if any(
-            weight > float(np.finfo(np.float32).max)
-            for row in assignments
-            for _, weight in row
-        ):
-            raise ValueError("route weight must be representable as float32")
-        result = np.zeros_like(x)
-        activation = np.empty(intermediate_size, np.float32)
-        for row, routes in enumerate(assignments):
-            for key, weight in routes:
-                failure = None
-                with _lease(source, key) as payload:
-                    if payload.nbytes != payload_size(hidden_size, intermediate_size):
-                        raise ValueError("Q4_1 payload size mismatch")
-                    raw = np.frombuffer(payload, np.uint8)
-                    try:
-                        with np.errstate(over="ignore", invalid="ignore"):
-                            evaluator = (
-                                _compiled_evaluate if self.compiled else _evaluate
-                            )
-                            status = evaluator(
-                                raw,
-                                x[row],
-                                hidden_size,
-                                intermediate_size,
-                                np.float32(weight),
-                                activation,
-                                result[row],
-                            )
-                    except BaseException as error:
-                        # Compiler exceptions can retain borrowed buffers in chained frames.
-                        pending, seen = [error], set()
-                        while pending:
-                            item = pending.pop()
-                            if id(item) in seen:
-                                continue
-                            seen.add(id(item))
-                            pending.extend(
-                                e
-                                for e in (item.__cause__, item.__context__)
-                                if e is not None
-                            )
-                            traceback.clear_frames(item.__traceback__)
-                            item.__traceback__ = item.__cause__ = item.__context__ = (
-                                None
-                            )
-                        failure = error
-                    finally:
-                        del raw
-                if failure is not None:
-                    raise failure from None
-                if status == 1:
-                    raise ValueError("Q4_1 metadata must be finite")
-                if status != 0:
-                    raise ArithmeticError("Q4_1 computation produced non-finite output")
-        return result
+        evaluator = _compiled_evaluate if self.compiled else _evaluate
+        return _execute_direct_batch(
+            source,
+            inputs,
+            route_batch,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            payload_bytes=payload_size(hidden_size, intermediate_size),
+            kernel=lambda raw, x, weight, activation, out: evaluator(
+                raw, x, hidden_size, intermediate_size, weight, activation, out
+            ),
+            size_error="Q4_1 payload size mismatch",
+            invalid={1: "Q4_1 metadata must be finite"},
+            nonfinite="Q4_1 computation produced non-finite output",
+            raw=True,
+            errstate={"over": "ignore", "invalid": "ignore"},
+        )
 
 
 class NativeQ4_1ExpertBackend(_DirectBackend):

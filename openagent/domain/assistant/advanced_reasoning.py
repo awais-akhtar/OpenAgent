@@ -33,10 +33,6 @@ class ReasoningChain:
             }
         )
 
-    def add_conclusion(self, conclusion: str) -> None:
-        """Add conclusion."""
-        self.conclusions.append(conclusion)
-
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
@@ -204,32 +200,6 @@ class AdvancedReasoningService:
         else:
             return "neutral"
 
-    def complex_reasoning(self, query: str, context: str) -> dict[str, Any]:
-        """Complex multi-step reasoning."""
-        chain = ReasoningChain(str(uuid4()), query)
-
-        # Step 1: Analyze question
-        chain.add_step("question_analysis", query, f"Analyzing: {query}")
-
-        # Step 2: Extract context
-        chain.add_step("context_extraction", context, f"Context length: {len(context)}")
-
-        # Step 3: Semantic analysis
-        analysis = self.analyze_semantically(context)
-        chain.add_step("semantic_analysis", context, json.dumps(analysis, default=str))
-
-        # Step 4: Reasoning
-        reasoning = f"Based on {analysis['concept_count'] if 'concept_count' in analysis else 'the'} key concepts..."
-        chain.add_step("reasoning", query, reasoning)
-
-        # Step 5: Conclusion
-        conclusion = (
-            f"Comprehensive analysis of '{query}' suggests multiple interpretations."
-        )
-        chain.add_conclusion(conclusion)
-
-        return chain.to_dict()
-
     def get_chain(
         self, chain_id: str, project: str = "default", owner: str = "default"
     ) -> dict[str, Any] | None:
@@ -287,11 +257,6 @@ class AdvancedReasoningService:
         with self._lock:
             self.memory_store[key] = value
         logger.info(f"Stored memory: {key}")
-
-    def retrieve_memory(self, key: str) -> Any | None:
-        """Retrieve from memory."""
-        with self._lock:
-            return self.memory_store.get(key)
 
     def create_chain(
         self, topic: str, project: str = "default", owner: str = "default"

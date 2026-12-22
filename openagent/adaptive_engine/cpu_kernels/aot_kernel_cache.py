@@ -103,13 +103,6 @@ class AotKernelCache:
             self._ready = False
             return False
 
-    def precompile(self, force: bool = False) -> bool:
-        """Fail closed until this module can emit and load native AOT artifacts."""
-        logger.info("phase1e: native AOT artifact generation is not implemented")
-        with self._lock:
-            self._ready = False
-        return False
-
     def stats(self) -> dict:
         return {
             "aot_cache_dir": str(self.cache_dir),
@@ -620,10 +613,6 @@ class Phase1EKernelDispatch(Phase1DKernelDispatch):
                 d_ff=d_ff,
                 dtype=dtype,
             )
-
-    def evict_arc_expert(self, expert_id: str) -> None:
-        if self._arc is not None:
-            self._arc.evict(expert_id)
 
     # -- forward ---------------------------------------------------------------
 

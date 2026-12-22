@@ -48,13 +48,13 @@ import sys
 from typing import Sequence
 
 from .device_capture import (
-    parse_capture_prompt_ids,
     CaptureError,
     OLMOE_ABI_OWNER,
     OLMOE_CONSUMER,
     OLMOE_DIRECT_CONSUMERS,
     canonical_row,
     capture_olmoe_route,
+    run_olmoe_capture,
     compile_segment_executor,
     compile_segment_runtime,
     _write_receipts,
@@ -159,53 +159,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _run_olmoe_subcommand(args) -> int:
-    import json
-    from pathlib import Path as _Path
-
-    try:
-        if args.prompt is not None:
-            from tokenizers import Tokenizer
-
-            tokenizer = Tokenizer.from_file(
-                str(_Path(args.checkpoint) / "tokenizer.json")
-            )
-            prompt_ids = list(tokenizer.encode(args.prompt).ids)
-        else:
-            prompt_ids = parse_capture_prompt_ids(args.prompt_ids)
-        library_path = (
-            args.library
-            if args.library is not None
-            else compile_segment_executor(args.build_library)
-            if args.build_library is not None
-            else compile_segment_runtime(args.build_public_runtime)
-            if args.build_public_runtime is not None
-            else None
-        )
-        print(f"prompt token IDs: {prompt_ids}", file=sys.stderr)
-        measured = capture_olmoe_route(
-            args.checkpoint,
-            manifest=args.manifest,
-            library=library_path,
-            prompt_ids=prompt_ids,
-            max_tokens=args.max_tokens,
-            recovery_tokens=args.recovery_tokens,
-            context_tokens=args.context_tokens,
-            cache_mib=args.cache_mib,
-            resident_mib=args.resident_mib,
-            transfer_mib=args.transfer_mib,
-            staging_mib=args.staging_mib,
-            conversion_mib=args.conversion_mib,
-            backend=args.backend,
-            case_id=args.case_id,
-            tolerance=args.tolerance,
-            evidence_root=args.evidence_root,
-            receipts_path=args.receipts,
-        )
-    except (CaptureError, ValueError, OSError, ImportError) as error:
-        print("capture rejected: " + str(error), file=sys.stderr)
-        return 1
-    print(json.dumps(measured, indent=1, sort_keys=True))
-    return 0
+    return run_olmoe_capture(args, capture_fn=capture_olmoe_route)
 
 
 __all__ = [

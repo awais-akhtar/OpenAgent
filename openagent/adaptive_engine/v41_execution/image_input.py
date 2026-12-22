@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 import numpy as np
-from ..failure_reporting import add_failure_note, failure_summary
+from ..failure_reporting import close_owned
 
 
 @dataclass(frozen=True)
@@ -261,31 +261,7 @@ class PublisherImageProcessor:
                     .reshape(vh * vw, 3 * p * p)
                 )
             finally:
-                primary = sys.exc_info()[1]
-                cleanup_error = None
-                for owned in (resized, image):
-                    if owned is None:
-                        continue
-                    try:
-                        owned.close()
-                    except BaseException as cleanup:
-                        if cleanup_error is None:
-                            cleanup_error = cleanup
-                        else:
-                            add_failure_note(
-                                cleanup_error,
-                                "additional publisher image cleanup failed: "
-                                + failure_summary(cleanup),
-                            )
-                if cleanup_error is not None:
-                    if primary is not None:
-                        add_failure_note(
-                            primary,
-                            "publisher image cleanup failed: "
-                            + failure_summary(cleanup_error),
-                        )
-                    else:
-                        raise cleanup_error
+                close_owned((resized, image), "publisher image", sys.exc_info()[1])
         # The language stream represents aligned output cells, not raw vision
         # patches. This allows non-unit aligner ratios without mismatching
         # image slots to projected embeddings.

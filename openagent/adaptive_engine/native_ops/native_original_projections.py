@@ -6,7 +6,11 @@ import math
 import threading
 from types import MappingProxyType
 import numpy as np
-from ..experts.native_original_experts import OriginalFile, OriginalMatrix
+from ..experts.native_original_experts import (
+    OriginalFile,
+    OriginalMatrix,
+    original_fp8_scale,
+)
 from ..publisher_loading.publisher_tensor_reader import (
     PublisherTensorReader,
     TensorSlice,
@@ -27,30 +31,12 @@ class NativeOriginalProjections:
             or type(include_vision) is not bool
         ):
             raise ValueError("exact K3 checkpoint and media selection required")
-        allowed = {
-            "q_proj",
-            "k_proj",
-            "v_proj",
-            "q_a_proj",
-            "q_b_proj",
-            "kv_a_proj_with_mqa",
-            "kv_b_proj",
-            "o_proj",
-            "f_a_proj",
-            "f_b_proj",
-            "b_proj",
-            "g_proj",
-            "gate_proj",
-            "up_proj",
-            "down_proj",
-            "lm_head",
-            "routed_expert_down_proj",
-            "routed_expert_up_proj",
-            "wqkv",
-            "wo",
-            "fc0",
-            "fc1",
-        }
+        from ..publisher_checkpoint.contracts import (
+            K3_MAPPED_PROJECTION_NAMES,
+            K3_PROJECTION_NAMES,
+        )
+
+        allowed = (K3_PROJECTION_NAMES - {"w1", "w2", "w3"}) | K3_MAPPED_PROJECTION_NAMES
         bindings = {}
         for rule in checkpoint.report.contracts:
             if (
@@ -148,26 +134,14 @@ class NativeOriginalProjections:
             ):
                 raise ValueError("original dense matrix layout differs: " + name)
             if record.dtype == "F8_E4M3":
-                blocks = reader.block_shape
-                if blocks is None:
-                    raise ValueError("original FP8 block geometry required")
-                scale_name = reader.scale_names.get(
-                    binding.source,
-                    binding.source[:-7] + ".weight_scale_inv"
-                    if binding.source.endswith(".weight")
-                    else binding.source + "_scale_inv",
+                scale = original_fp8_scale(
+                    reader,
+                    snapshot,
+                    binding,
+                    record,
+                    "original FP8 block geometry required",
+                    "original dense FP8 scales differ",
                 )
-                scale = snapshot.tensors[scale_name]
-                shape = record.shape[:-2] + tuple(
-                    (v + b - 1) // b for v, b in zip(record.shape[-2:], blocks)
-                )
-                if scale.shape != shape or scale.dtype not in (
-                    "F32",
-                    "F16",
-                    "BF16",
-                    "F8_E8M0",
-                ):
-                    raise ValueError("original dense FP8 scales differ")
                 shards.add(scale.shard)
             records[name] = (record, scale)
             shards.add(record.shard)

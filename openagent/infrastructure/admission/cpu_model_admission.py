@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import stat
 
-from openagent.infrastructure.util.files import is_link
+from openagent.infrastructure.util.files import file_stamp, is_link
 
 
 CPU_MODEL_FILE_LIMIT_BYTES = 4 * 1024**3
@@ -62,27 +62,10 @@ def _admit_qwen25_config(path: Path) -> None:
         )
     current = config_path.stat()
 
-    def descriptor_identity(info):
-        return (
-            info.st_dev,
-            info.st_ino,
-            info.st_size,
-            info.st_mtime_ns,
-            info.st_ctime_ns,
-        )
-
-    def path_identity(info):
-        return (
-            info.st_dev,
-            info.st_ino,
-            info.st_size,
-            info.st_mtime_ns,
-        )
-
     if (
         is_link(config_path)
-        or descriptor_identity(before) != descriptor_identity(after)
-        or path_identity(before) != path_identity(current)
+        or file_stamp(before, with_ctime=True) != file_stamp(after, with_ctime=True)
+        or file_stamp(before) != file_stamp(current)
     ):
         raise CPUModelAdmissionError("CPU OpenVINO config changed while being admitted")
     try:

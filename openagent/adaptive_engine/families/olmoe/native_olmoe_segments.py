@@ -109,26 +109,39 @@ def _decode_expert(payload, banks, expert, h, i):
             raise ValueError("nonfinite decoded expert")
 
 
+def _range_config(c, layer_count, capacity):
+    return RangeConfig(
+        VERSION,
+        c.num_attention_heads,
+        c.num_key_value_heads,
+        c.num_experts_per_tok,
+        int(c.norm_topk_prob),
+        0,
+        c.hidden_size,
+        c.intermediate_size,
+        c.num_experts,
+        layer_count,
+        capacity,
+        c.rms_norm_eps,
+        c.rope_theta,
+    )
+
+
+def _composed_capacity(engines, context_tokens):
+    capacity_limit = min(e.context_tokens for e in engines)
+    if context_tokens is None:
+        return capacity_limit
+    return bounded_int(
+        context_tokens, "context_tokens", minimum=1, maximum=capacity_limit
+    )
+
+
 class _OwnedRange:
     """Register already privately owned loader arrays without duplicating banks."""
 
     def __init__(self, executor, c, layers, capacity):
         self.executor = executor
-        self.config = RangeConfig(
-            VERSION,
-            c.num_attention_heads,
-            c.num_key_value_heads,
-            c.num_experts_per_tok,
-            int(c.norm_topk_prob),
-            0,
-            c.hidden_size,
-            c.intermediate_size,
-            c.num_experts,
-            len(layers),
-            capacity,
-            c.rms_norm_eps,
-            c.rope_theta,
-        )
+        self.config = _range_config(c, len(layers), capacity)
         shapes = _shapes(c)
         self._layers = (RangeLayer * len(layers))()
         self._weights = []
@@ -258,21 +271,7 @@ class NativeOlmoeSegmentEngine:
                 loader.close()
         self._range = SimpleNamespace(
             executor=self.executor,
-            config=RangeConfig(
-                VERSION,
-                c.num_attention_heads,
-                c.num_key_value_heads,
-                c.num_experts_per_tok,
-                int(c.norm_topk_prob),
-                0,
-                c.hidden_size,
-                c.intermediate_size,
-                c.num_experts,
-                end - begin,
-                self.context_tokens,
-                c.rms_norm_eps,
-                c.rope_theta,
-            ),
+            config=_range_config(c, end - begin, self.context_tokens),
             _layers=(RangeLayer * (end - begin))(),
             _weights=[],
         )
@@ -454,14 +453,7 @@ class NativeOlmoeSegmentEngine:
                 budget,
                 limit,
             )
-            capacity_limit = min(e.context_tokens for e in engines)
-            capacity = (
-                capacity_limit
-                if context_tokens is None
-                else bounded_int(
-                    context_tokens, "context_tokens", minimum=1, maximum=capacity_limit
-                )
-            )
+            capacity = _composed_capacity(engines, context_tokens)
             merged = cls.__new__(cls)
             merged.root, merged.config, merged.manifest = (
                 first.root,

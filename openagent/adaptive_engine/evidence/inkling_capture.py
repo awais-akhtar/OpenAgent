@@ -7,19 +7,21 @@ has separate MTP/media obligations and is not handled by this runner.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-import sys
 from typing import Sequence
 
 from .device_capture import (
     CaptureError,
+    add_text_capture_arguments,
+    run_capture_command,
     DEFAULT_EVIDENCE,
     DEFAULT_RECEIPTS,
-    compile_segment_runtime,
-    parse_capture_prompt_ids,
 )
-from .native_family_capture import capture_native_text_route, compile_native_text_kernel
+from .native_family_capture import (
+    capture_native_text_route,
+    resolve_text_capture_libraries,
+    text_capture_cli_options,
+)
 
 ADMITTED_SOURCE_FORMATS = ("F32", "F16", "BF16")
 ADMITTED_BACKENDS = ("native", "device", "public-range")
@@ -125,103 +127,26 @@ def add_inkling_subparser(subparsers) -> None:
         type=Path,
         help="build the Segment/Edge runtime into this directory for public-range capture",
     )
-    p.add_argument("--case-id")
-    p.add_argument("--prompt-ids", required=True, help="comma-separated token IDs")
-    p.add_argument("--max-tokens", type=int, default=4)
-    p.add_argument("--recovery-tokens", type=int, default=2)
-    p.add_argument("--context-tokens", type=int, default=64)
-    p.add_argument("--max-weight-bytes", type=int, default=128 * 1024**3)
-    p.add_argument("--max-runtime-bytes", type=int, default=32 * 1024**3)
-    p.add_argument("--tolerance", type=float, default=1e-3)
-    p.add_argument("--evidence-root", type=Path, default=DEFAULT_EVIDENCE)
-    p.add_argument("--receipts", type=Path, default=DEFAULT_RECEIPTS)
+    add_text_capture_arguments(p)
 
 
 def run_inkling_subcommand(args) -> int:
-    try:
-        if args.backend in ("native", "public-range"):
-            if args.device is not None:
-                raise CaptureError("--device applies only to --backend device")
-            if args.library is not None and args.build_directory is not None:
-                raise CaptureError("choose --library or --build-directory, not both")
-            if args.library is None and args.build_directory is None:
-                raise CaptureError(
-                    "compiled native library required; pass --library or --build-directory"
-                )
-            library = (
-                args.library
-                if args.library is not None
-                else compile_native_text_kernel("inkling", args.build_directory)
-            )
-            if args.backend == "public-range":
-                if (
-                    args.runtime_library is not None
-                    and args.build_runtime_directory is not None
-                ):
-                    raise CaptureError(
-                        "choose --runtime-library or --build-runtime-directory, not both"
-                    )
-                if (
-                    args.runtime_library is None
-                    and args.build_runtime_directory is None
-                ):
-                    raise CaptureError(
-                        "public-range requires --runtime-library or --build-runtime-directory"
-                    )
-                runtime_library = (
-                    args.runtime_library
-                    if args.runtime_library is not None
-                    else compile_segment_runtime(args.build_runtime_directory)
-                )
-            else:
-                if (
-                    args.runtime_library is not None
-                    or args.build_runtime_directory is not None
-                ):
-                    raise CaptureError(
-                        "Segment/Edge options apply only to --backend public-range"
-                    )
-                runtime_library = None
-        else:
-            if (
-                args.library is not None
-                or args.build_directory is not None
-                or args.runtime_library is not None
-                or args.build_runtime_directory is not None
-            ):
-                raise CaptureError(
-                    "Inkling device candidate does not use a native C library"
-                )
-            if not args.device:
-                raise CaptureError("--backend device requires an explicit --device")
-            library = None
-            runtime_library = None
-        result = capture_inkling_route(
-            args.checkpoint,
-            source_format=args.source_format,
-            backend=args.backend,
-            library=library,
-            runtime_library=runtime_library,
-            device=args.device,
-            prompt_ids=_parse_prompt_ids(args.prompt_ids),
-            max_tokens=args.max_tokens,
-            recovery_tokens=args.recovery_tokens,
-            context_tokens=args.context_tokens,
-            max_weight_bytes=args.max_weight_bytes,
-            max_runtime_bytes=args.max_runtime_bytes,
-            case_id=args.case_id,
-            tolerance=args.tolerance,
-            evidence_root=args.evidence_root,
-            receipts_path=args.receipts,
-        )
-    except (CaptureError, ValueError, OSError, ImportError) as error:
-        print("capture rejected: " + str(error), file=sys.stderr)
-        return 1
-    print(json.dumps(result, indent=1, sort_keys=True))
-    return 0
+    return run_capture_command(
+        lambda: _capture_from_args(args),
+        (CaptureError, ValueError, OSError, ImportError),
+    )
 
 
-_parse_prompt_ids = parse_capture_prompt_ids
+def _capture_from_args(args):
+    library, runtime_library = resolve_text_capture_libraries(
+        args, "inkling", "Inkling"
+    )
+    return capture_inkling_route(
+        args.checkpoint,
+        library=library,
+        runtime_library=runtime_library,
+        **text_capture_cli_options(args),
+    )
 
 
 __all__ = [

@@ -12,6 +12,8 @@ import math
 import time
 from typing import Iterable, Sequence
 
+from ...infrastructure.util.numbers import solve_linear_system
+
 
 @dataclass
 class ScientificSurrogate:
@@ -147,31 +149,7 @@ def _ridge_fit(
     for diagonal in range(columns):
         gram[diagonal][diagonal] += max(1e-12, regularization)
     solution = [
-        _solve_linear_system(gram, [rhs[row][output] for row in range(columns)])
+        solve_linear_system(gram, [rhs[row][output] for row in range(columns)])
         for output in range(outputs)
     ]
     return solution
-
-
-def _solve_linear_system(
-    matrix: Sequence[Sequence[float]], vector: Sequence[float]
-) -> list[float]:
-    size = len(vector)
-    augmented = [list(matrix[row]) + [float(vector[row])] for row in range(size)]
-    for pivot in range(size):
-        best = max(range(pivot, size), key=lambda row: abs(augmented[row][pivot]))
-        if abs(augmented[best][pivot]) < 1e-12:
-            continue
-        augmented[pivot], augmented[best] = augmented[best], augmented[pivot]
-        scale = augmented[pivot][pivot]
-        augmented[pivot] = [value / scale for value in augmented[pivot]]
-        for row in range(size):
-            if row == pivot:
-                continue
-            factor = augmented[row][pivot]
-            if factor:
-                augmented[row] = [
-                    left - factor * right
-                    for left, right in zip(augmented[row], augmented[pivot])
-                ]
-    return [augmented[row][-1] for row in range(size)]

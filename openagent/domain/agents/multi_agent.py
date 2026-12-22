@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from openagent.infrastructure.persistence.schema_columns import ensure_columns
+
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import nullcontext
 import json
@@ -237,20 +239,14 @@ class MultiAgentRuntime:
                     ON agent_job_events(job_id, event_type);
                 """
             )
-            job_columns = {
-                row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(agent_execution_jobs)"
-                ).fetchall()
-            }
-            if "runtime_id" not in job_columns:
-                connection.execute(
-                    "ALTER TABLE agent_execution_jobs ADD COLUMN runtime_id TEXT NOT NULL DEFAULT ''"
-                )
-            if "runtime_pid" not in job_columns:
-                connection.execute(
-                    "ALTER TABLE agent_execution_jobs ADD COLUMN runtime_pid INTEGER NOT NULL DEFAULT 0"
-                )
+            ensure_columns(
+                connection,
+                "agent_execution_jobs",
+                {
+                    "runtime_id": "TEXT NOT NULL DEFAULT ''",
+                    "runtime_pid": "INTEGER NOT NULL DEFAULT 0",
+                },
+            )
             for table in (
                 "agent_permissions",
                 "human_approvals",
@@ -258,16 +254,9 @@ class MultiAgentRuntime:
                 "multi_agent_runs",
                 "agent_verifications",
             ):
-                columns = {
-                    row[1]
-                    for row in connection.execute(
-                        f"PRAGMA table_info({table})"
-                    ).fetchall()
-                }
-                if "owner" not in columns:
-                    connection.execute(
-                        f"ALTER TABLE {table} ADD COLUMN owner TEXT NOT NULL DEFAULT 'local'"
-                    )
+                ensure_columns(
+                    connection, table, {"owner": "TEXT NOT NULL DEFAULT 'local'"}
+                )
             connection.executescript(
                 """
                 CREATE INDEX IF NOT EXISTS idx_agent_permissions_owner_scope

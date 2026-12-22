@@ -14,6 +14,8 @@ import re
 import threading
 from typing import Any
 
+from .repository import LANGUAGE_BY_SUFFIX
+
 
 _lock = threading.RLock()
 _initialized: set[tuple[str, str]] = set()
@@ -78,55 +80,14 @@ _CALLS = {
     "command",
 }
 _IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*")
+# Tree-sitter has no Sass grammar and parses TSX with its own "tsx" grammar.
 _SUFFIX_LANGUAGES = {
-    ".py": "python",
-    ".pyi": "python",
-    ".js": "javascript",
-    ".jsx": "javascript",
-    ".mjs": "javascript",
-    ".cjs": "javascript",
-    ".ts": "typescript",
-    ".mts": "typescript",
-    ".cts": "typescript",
+    **{
+        suffix: language
+        for suffix, language in LANGUAGE_BY_SUFFIX.items()
+        if suffix != ".sass"
+    },
     ".tsx": "tsx",
-    ".java": "java",
-    ".kt": "kotlin",
-    ".kts": "kotlin",
-    ".go": "go",
-    ".rs": "rust",
-    ".c": "c",
-    ".h": "c",
-    ".cc": "cpp",
-    ".cpp": "cpp",
-    ".cxx": "cpp",
-    ".hh": "cpp",
-    ".hpp": "cpp",
-    ".hxx": "cpp",
-    ".cs": "csharp",
-    ".rb": "ruby",
-    ".php": "php",
-    ".swift": "swift",
-    ".sql": "sql",
-    ".vue": "vue",
-    ".svelte": "svelte",
-    ".scss": "scss",
-    ".sol": "solidity",
-    ".dart": "dart",
-    ".ex": "elixir",
-    ".exs": "elixir",
-    ".gd": "gdscript",
-    ".zig": "zig",
-    ".scala": "scala",
-    ".lua": "lua",
-    ".sh": "bash",
-    ".ps1": "powershell",
-    ".html": "html",
-    ".xml": "xml",
-    ".css": "css",
-    ".json": "json",
-    ".yaml": "yaml",
-    ".yml": "yaml",
-    ".toml": "toml",
 }
 
 

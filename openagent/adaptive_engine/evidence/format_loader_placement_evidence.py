@@ -366,10 +366,6 @@ def require_format_placement(persisted_format: str, placement: str) -> FormatLoa
     return spec
 
 
-def all_formats() -> Tuple[str, ...]:
-    return tuple(sorted(_REGISTRY))
-
-
 def admitted_formats_for_placement(placement: str) -> Tuple[str, ...]:
     """Return all formats admitted for a given placement backend."""
     return tuple(

@@ -190,27 +190,6 @@ class SemanticMemoryService:
         }
 
     @_synchronized
-    def search_history(
-        self,
-        session_id: str,
-        query: str,
-        project: str = "default",
-        owner: str = "default",
-    ) -> dict[str, Any]:
-        """Search conversation history."""
-        if not self._owns_session(session_id, project=project, owner=owner):
-            return {"error": "Session not found or not owned by this project/owner"}
-
-        messages = self.sessions[session_id]["messages"]
-        results = [m for m in messages if query.lower() in m["content"].lower()]
-
-        return {
-            "query": query,
-            "results": results[:5],
-            "total_found": len(results),
-        }
-
-    @_synchronized
     def store_context(
         self,
         session_id: str,
@@ -302,31 +281,6 @@ class SemanticMemoryService:
             "recovered": True,
             "message_count": len(session["messages"]),
             "context_memory_size": len(self.context_memories.get(session_id, {})),
-        }
-
-    @_synchronized
-    def get_memory_analytics(
-        self,
-        session_id: str,
-        project: str = "default",
-        owner: str = "default",
-    ) -> dict[str, Any]:
-        """Get memory analytics for session."""
-        if not self._owns_session(session_id, project=project, owner=owner):
-            return {"error": "Session not found"}
-
-        session = self.sessions[session_id]
-        messages = session["messages"]
-
-        return {
-            "session_id": session_id,
-            "total_messages": len(messages),
-            "user_messages": len([m for m in messages if m["role"] == "user"]),
-            "assistant_messages": len(
-                [m for m in messages if m["role"] == "assistant"]
-            ),
-            "session_duration": time.time() - session["created_at"],
-            "context_items": len(self.context_memories.get(session_id, {})),
         }
 
     def _owns_session(self, session_id: str, *, project: str, owner: str) -> bool:

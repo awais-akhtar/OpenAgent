@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from ..engine_checks import canonical_json_bytes
+from ..engine_checks import canonical_json_bytes, sync_directory
 from ..engine_checks import unique_pairs_hook
 import os
 from pathlib import Path
@@ -130,14 +130,7 @@ def _save_v41_checkpoint(model, destination, *, max_payload_bytes):
             os.fsync(output.fileno())
         os.replace(temporary, path)
         temporary = None
-        if os.name != "nt":
-            descriptor = os.open(
-                path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-            )
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+        sync_directory(path.parent)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

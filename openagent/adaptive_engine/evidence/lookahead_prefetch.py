@@ -17,7 +17,7 @@ import json
 import queue
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 import logging
@@ -74,7 +74,6 @@ class LookaheadPrefetcher:
 
         # Prefetch state
         self.prefetch_queue = queue.Queue(maxsize=256)
-        self.pending_prefetches = {}  # {(layer, expert): Future}
         self.prefetch_thread = None
         self.stop_prefetch = threading.Event()
 
@@ -217,16 +216,6 @@ class LookaheadPrefetcher:
                         f"Prefetch queue full for layer offset {layer_offset}"
                     )
 
-    def record_hit(self, layer_id: int, expert_ids: Set[str]):
-        """Record successful prefetch (expert already loaded)."""
-        with self._lock:
-            for expert_id in expert_ids:
-                in_ram = self.expert_store.get_from_ram(expert_id) is not None
-                if in_ram:
-                    self.prefetch_hits += 1
-                else:
-                    self.prefetch_misses += 1
-
     def get_hit_rate(self) -> float:
         """Get prefetch hit rate (0.0 to 1.0)."""
         with self._lock:
@@ -251,16 +240,6 @@ class LookaheadPrefetcher:
 # ============================================================================
 # A14.2: LearningCache — Persist routing history
 # ============================================================================
-
-
-@dataclass
-class LayerRoutingStats:
-    """Statistics for expert firing in one layer."""
-
-    layer_id: int
-    expert_fire_counts: Dict[str, int] = field(default_factory=dict)
-    total_forwards: int = 0
-    last_updated: float = field(default_factory=time.time)
 
 
 class LearningCache:
@@ -294,7 +273,7 @@ class LearningCache:
             return
         try:
             if self.cache_file.exists():
-                with open(self.cache_file, "r") as f:
+                with open(self.cache_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     self.routing_history = data
                 logger.info(
@@ -344,15 +323,6 @@ class LearningCache:
             )
             return sorted_experts[:top_k]
 
-    def get_expert_frequency(self, layer_id: int, expert_id: str) -> float:
-        """Get firing frequency for expert (0.0 to 1.0)."""
-        with self._lock:
-            layer_counts = self.routing_history.get(str(layer_id), {})
-            total = sum(layer_counts.values())
-            if total == 0:
-                return 0.0
-            return layer_counts.get(expert_id, 0) / total
-
     def save(self):
         """Persist routing history to disk."""
         if self.cache_file is None:
@@ -360,7 +330,7 @@ class LearningCache:
         with self._lock:
             try:
                 self.cache_file.parent.mkdir(parents=True, exist_ok=True)
-                with open(self.cache_file, "w") as f:
+                with open(self.cache_file, "w", encoding="utf-8") as f:
                     json.dump(self.routing_history, f, indent=2)
                 logger.info(f"Saved learning cache: {len(self.routing_history)} layers")
             except Exception as e:

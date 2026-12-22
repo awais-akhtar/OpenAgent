@@ -14,7 +14,11 @@ import weakref
 from contextlib import ExitStack, contextmanager
 import numpy as np
 from ..qwen35.native_qwen35 import Tensor, tensor
-from .native_qwen4 import NativeQwen4TextDecoder
+from .native_qwen4 import (
+    FULL_ATTENTION_TENSOR_NAMES,
+    LINEAR_ATTENTION_TENSOR_NAMES,
+    NativeQwen4TextDecoder,
+)
 from .native_qwen4_composition import (
     ComposeConfig,
     ComposeLayer,
@@ -257,30 +261,10 @@ class NativeQwen4PublicAdapters:
                     layer.kind = int(c.layer_types[index] != "linear_attention")
                     if layer.kind:
                         bank = "self_attn."
-                        names = (
-                            "q_proj.weight",
-                            "k_proj.weight",
-                            "v_proj.weight",
-                            "o_proj.weight",
-                            "q_norm.weight",
-                            "k_norm.weight",
-                            "indexer.index_qk_proj.weight",
-                            "indexer.q_layernorm.weight",
-                            "indexer.k_layernorm.weight",
-                        )
+                        names = FULL_ATTENTION_TENSOR_NAMES
                     else:
                         bank = "linear_attn."
-                        names = (
-                            "in_proj_qkv.weight",
-                            "in_proj_z.weight",
-                            "in_proj_b.weight",
-                            "in_proj_a.weight",
-                            "conv1d.weight",
-                            "norm.weight",
-                            "dt_bias",
-                            "A_log",
-                            "out_proj.weight",
-                        )
+                        names = LINEAR_ATTENTION_TENSOR_NAMES
                     layer.attention = (Tensor * 9)(
                         *[tensor(decoder.weights[p + bank + name]) for name in names]
                     )

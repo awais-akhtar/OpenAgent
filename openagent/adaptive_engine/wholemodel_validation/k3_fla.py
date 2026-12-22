@@ -1,19 +1,13 @@
 """Raw FLA candidate caches with an explicit forward MLA comparison view."""
 
-import copy
-from dataclasses import asdict
 import numpy as np
 
-from .adapters import NativeExecutorAdapter
 from .k3 import (
-    K3CandidateFactory,
     config_from_mapping,
     indexed,
     checked_leaf,
-    k3_text_forward,
 )
-from .k3_vendor import LAYOUT, vendor_cache_schema
-from .comparison import Tolerance
+from .k3_vendor import vendor_cache_schema
 
 
 class K3FLACacheReader:
@@ -148,50 +142,3 @@ class K3FLACacheReader:
 
     def evidence(self, context):
         return self._read(context)[1]
-
-
-def create_k3_fla_candidate_adapter(*, offline_root, options):
-    if not {"fla_policy", "arithmetic_policy", "routing_policy"} <= options.keys():
-        raise ValueError("explicit FLA, BF16 and routing policies required")
-    metadata = copy.deepcopy(options["metadata"])
-    factory = K3CandidateFactory(offline_root, options)
-    c = factory.config
-    if (
-        metadata.get("authoritative") is True
-        or metadata.get("cache_layout") != LAYOUT
-        or metadata.get("model_type") != "kimi_k3"
-        or metadata.get("revision") != c.revision
-        or metadata.get("num_layers") != len(c.layer_types)
-        or metadata.get("vocabulary_size") != c.vocab
-    ):
-        raise ValueError(
-            "explicit nonauthoritative raw-FLA comparison metadata required"
-        )
-    reader = K3FLACacheReader(c, metadata["cache_schema"])
-    tolerance = Tolerance(**options["projection_tolerance"])
-    if any(type(v) not in (float, int) for v in (tolerance.atol, tolerance.rtol)):
-        raise ValueError("numeric nonboolean projection tolerance required")
-    metadata["evidence_schema"] = reader.evidence_schema
-    metadata["empty_evidence_shapes"] = reader.empty_evidence_shapes
-    metadata["execution_scope"] = "text-tokens-only"
-    metadata["cache_projection"] = {
-        "certified": False,
-        "kind": "candidate-bf16-forward-mla-projection",
-        "tolerance": asdict(tolerance),
-        "leaves": [
-            name
-            for name, layer in metadata["cache_schema"].items()
-            if layer != "global" and c.layer_types[layer] == "mla"
-        ],
-        "limitation": "raw FLA and projected MLA require authoritative numerical comparison",
-    }
-    import torch
-
-    return NativeExecutorAdapter(
-        factory,
-        metadata,
-        cache_reader=reader,
-        forward_call=k3_text_forward,
-        close_call=options.get("close_call"),
-        torch=torch,
-    )

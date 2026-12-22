@@ -10,7 +10,7 @@ export const primary = [
   ['agents', 'Agents', Network], ['research', 'Research', Search], ['files', 'Files', Folder],
   ['automations', 'Automations', Workflow], ['calendar', 'Calendar', CalendarDays], ['models', 'Models', Package],
 ] as const;
-export const advanced = [
+const advanced = [
   ['knowledge', 'Knowledge', BookOpen], ['voice', 'Voice', Mic], ['assistant', 'Assistant', CheckCircle2],
   ['communications', 'Communications', Mail], ['security', 'Security', Shield], ['developer', 'Developer', Terminal],
   ['engine', 'Adaptive engine', Cpu], ['science', 'Scientific AI', FlaskConical], ['twin', 'Personal context', Activity],

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
  * reports). It builds React elements only: raw HTML in the text is shown as
  * text, never parsed, and links are not made clickable.
  */
-export function renderInlineMarkdown(value: string): ReactNode[] {
+function renderInlineMarkdown(value: string): ReactNode[] {
   const parts = value.split(/(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__)/g).filter(Boolean);
   return parts.map((part, index) => {
     if (part.startsWith('`') && part.endsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>;

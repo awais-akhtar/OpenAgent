@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 import math
-from itertools import islice
 import numpy as np
 from .expert_kernels import (
-    ExpertPayloadSource,
     KernelBackendInfo,
     KernelCapabilities,
     KernelEvidence,
     execute_single_token,
-    _finite_matrix,
-    _lease,
-    _validate_routes,
+    _execute_direct_batch,
     expert_matrix_shapes as _shapes,
     pack_expert_matrices,
     require_positive_int as _positive,
@@ -275,51 +271,19 @@ class MXFP4ExpertBackend:
             raise ValueError("unsupported MXFP4 dtype")
         if scratch_bytes(hidden_size, intermediate_size) > self.max_scratch_bytes:
             raise MemoryError("MXFP4 activation scratch exceeds max_scratch_bytes")
-        if not isinstance(source, ExpertPayloadSource):
-            raise TypeError("source must implement acquire(key)")
-        batch = np.ascontiguousarray(_finite_matrix(inputs, hidden_size))
-        routes = list(islice(iter(route_batch), len(batch) + 1))
-        if len(routes) != len(batch):
-            raise ValueError("one route list is required per input row")
-        routes = [_validate_routes(row, "routes") for row in routes]
-        for assignments in routes:
-            for _, weight in assignments:
-                if weight > float(np.finfo(np.float32).max):
-                    raise ValueError("route weight must be representable as float32")
-        output = np.zeros_like(batch)
-        activation = np.empty(intermediate_size, np.float32)
-        expected = payload_size(hidden_size, intermediate_size)
-        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-            for row, assignments in enumerate(routes):
-                for key, weight in assignments:
-                    failure = None
-                    with _lease(source, key) as payload:
-                        if payload.nbytes != expected:
-                            raise ValueError("MXFP4 payload size mismatch")
-                        raw = np.frombuffer(payload, np.uint8)
-                        try:
-                            status = kernel(
-                                raw,
-                                batch[row],
-                                np.float32(weight),
-                                hidden_size,
-                                intermediate_size,
-                                activation,
-                                output[row],
-                            )
-                        except BaseException as error:
-                            _clear_failure(error)
-                            failure = error
-                        finally:
-                            del raw
-                    if failure is not None:
-                        raise failure from None
-                    if status == 1:
-                        raise ValueError(
-                            "MXFP4 scale must be finite and padding must be zero"
-                        )
-                    if status != 0:
-                        raise ArithmeticError(
-                            "MXFP4 computation or decoded weight is non-finite"
-                        )
-        return output
+        return _execute_direct_batch(
+            source,
+            inputs,
+            route_batch,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            payload_bytes=payload_size(hidden_size, intermediate_size),
+            kernel=lambda raw, x, weight, activation, out: kernel(
+                raw, x, weight, hidden_size, intermediate_size, activation, out
+            ),
+            size_error="MXFP4 payload size mismatch",
+            invalid={1: "MXFP4 scale must be finite and padding must be zero"},
+            nonfinite="MXFP4 computation or decoded weight is non-finite",
+            raw=True,
+            errstate={"over": "ignore", "invalid": "ignore", "under": "ignore"},
+        )

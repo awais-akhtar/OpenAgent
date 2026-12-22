@@ -111,7 +111,6 @@ class SharedExpertStoreShard(LeaseCountedShard):
         self._vram: Dict[str, SharedExpertEntry] = {}
         self._lock = threading.RLock()
         self._lease_count = 0
-        self._created_at = time.monotonic()
 
         # Routing heat: expert_id → fire count (all sessions contribute)
         self._heat: Dict[str, int] = {}
@@ -289,14 +288,6 @@ class SharedExpertStoreShard(LeaseCountedShard):
                 raise MemoryError("shared expert prefetch queue capacity exceeded")
             for eid in expert_ids:
                 self._prefetch_queue.append((layer_id, eid))
-
-    def drain_prefetch_queue(self, max_items: int = 16) -> List[Tuple[int, str]]:
-        if type(max_items) is not int or max_items <= 0:
-            raise ValueError("positive prefetch drain count required")
-        with self._prefetch_lock:
-            items = self._prefetch_queue[:max_items]
-            self._prefetch_queue = self._prefetch_queue[max_items:]
-            return items
 
     # ---- metrics ------------------------------------------------------------
 

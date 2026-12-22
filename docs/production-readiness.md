@@ -23,7 +23,7 @@ parts, 5,000 seeded events and 200 conversations. The load generator ran on the
 same machine. This table has no model inference; chat is measured below. Uploads and media were
 not load tested.
 
-With the **default rate limit**, one client IP gets 360 general API requests per
+With the default rate limit, one client IP gets 360 general API requests per
 minute (6 per second). Anything above that is answered 429. This is the real
 ceiling of an unmodified install. Behind a reverse proxy every user shares it
 unless `OPENAGENT_TRUSTED_PROXIES` names the proxy.
@@ -52,7 +52,7 @@ Two-minute soak, 20 concurrent: 22,942 requests, 188/s, no errors, p95 27 ms
 ok, write-ahead log 57 MB at the end. The earlier five-minute soak (51/s) was
 not repeated.
 
-**What limits throughput.** The first statement on a new SQLite connection
+What limits throughput: The first statement on a new SQLite connection
 reads the whole schema (281 tables, 467 indexes): about 1 ms alone, about 32 ms
 each with 10 threads, against 3 ms with a one-table database. For that reason
 the server keeps up to 32 idle connections and reuses them. A returned connection is committed, its

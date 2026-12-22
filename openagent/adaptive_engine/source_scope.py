@@ -1836,30 +1836,6 @@ _FORMAT_OWNERS = {
 }
 
 
-def _format_route_for_family(family):
-    """Return the exact persisted-format decisions used by a family row."""
-
-    def references(value):
-        if value is None:
-            return ()
-        return (value,) if type(value) is str else tuple(value)
-
-    routes = source_format_routes()
-    return tuple(
-        dict(
-            name=name,
-            classification=routes[name]["classification"],
-            packing=routes[name]["packing"],
-            geometry=routes[name]["geometry"],
-            format_owner=references(routes[name]["format_owner"]),
-            native_consumer=routes[name]["native_consumer"],
-            device_consumer=routes[name]["device_consumer"],
-            auxiliary=routes[name]["auxiliary"],
-        )
-        for name in _PERSISTED_FORMAT_POLICIES[family]
-    )
-
-
 @lru_cache(maxsize=1)
 def _source_execution_cases_snapshot():
     """Expand admitted identities, storage encodings and arithmetic policies.
@@ -3120,6 +3096,38 @@ def require_v41_source_bank_admission(*, backend):
     )
 
 
+def require_floating_tensor_admission(
+    tensors, *, family, model_type, backend, arithmetic, persisted_format="float32"
+):
+    """Admit the ordinary-float and FP8 tensors of a header inventory separately.
+
+    Ordinary tensors use ``persisted_format``; FP8 tensors keep the block-scale
+    contract. Returns whether any supported floating tensor was present.
+    """
+    ordinary = {
+        name: record
+        for name, record in tensors.items()
+        if record.dtype in ("F32", "F16", "BF16")
+    }
+    fp8 = {
+        name: record for name, record in tensors.items() if record.dtype == "F8_E4M3"
+    }
+    for encoded, format_name in (
+        (ordinary, persisted_format),
+        (fp8, "fp8-e4m3-b128-f32"),
+    ):
+        if encoded:
+            require_source_inventory_admission(
+                family=family,
+                model_type=model_type,
+                backend=backend,
+                arithmetic=arithmetic,
+                persisted_format=format_name,
+                inventory=encoded,
+            )
+    return bool(ordinary or fp8)
+
+
 def require_source_inventory_admission(
     *, family, model_type, backend, arithmetic, persisted_format, inventory
 ):
@@ -3298,35 +3306,14 @@ def require_checkpoint_inventory_admission(
             "unsupported non-floating source encoding in P02 checkpoint inventory: "
             + ", ".join(unsupported_other[:16])
         )
-    ordinary = {
-        name: record
-        for name, record in inventory.tensors.items()
-        if record.dtype in ("F32", "F16", "BF16")
-    }
-    fp8 = {
-        name: record
-        for name, record in inventory.tensors.items()
-        if record.dtype == "F8_E4M3"
-    }
-    if ordinary:
-        require_source_inventory_admission(
-            family=family,
-            model_type=model_type,
-            backend=backend,
-            arithmetic=arithmetic,
-            persisted_format=persisted_format,
-            inventory=ordinary,
-        )
-    if fp8:
-        require_source_inventory_admission(
-            family=family,
-            model_type=model_type,
-            backend=backend,
-            arithmetic=arithmetic,
-            persisted_format="fp8-e4m3-b128-f32",
-            inventory=fp8,
-        )
-    if not ordinary and not fp8:
+    if not require_floating_tensor_admission(
+        inventory.tensors,
+        family=family,
+        model_type=model_type,
+        backend=backend,
+        arithmetic=arithmetic,
+        persisted_format=persisted_format,
+    ):
         raise ValueError("P02 checkpoint has no supported floating source tensors")
     return inventory
 

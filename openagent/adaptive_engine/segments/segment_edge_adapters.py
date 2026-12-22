@@ -454,6 +454,20 @@ class NativeOlmoePublicAdapters:
         if options.backend & ~(1 << 8):
             raise ValueError("this registered adapter uses native CPU kernels")
 
+    def _bind_segment_adapter(self, open_engine, create, run, snapshot, restore):
+        """Bind the five guarded segment callbacks into the ABI adapter record."""
+        return _SegmentAdapter(
+            version=1,
+            engine=self.segment_id,
+            open=self._guard(_SOPEN, open_engine),
+            destroy=self._destroy("engine"),
+            create=self._guard(_CREATE, create),
+            destroy_session=self._destroy("session"),
+            run=self._guard(_RUN, run),
+            snapshot=self._guard(_SNAPSHOT, snapshot),
+            restore=self._guard(_SNAPSHOT, restore),
+        )
+
     def _guard(self, callback_type, function):
         def guarded(*arguments):
             receipt = None
@@ -757,17 +771,7 @@ class NativeOlmoePublicAdapters:
                     session.model, stream, max_bytes=self.snapshot_bytes
                 )
 
-        return _SegmentAdapter(
-            version=1,
-            engine=self.segment_id,
-            open=self._guard(_SOPEN, open_engine),
-            destroy=self._destroy("engine"),
-            create=self._guard(_CREATE, create),
-            destroy_session=self._destroy("session"),
-            run=self._guard(_RUN, run),
-            snapshot=self._guard(_SNAPSHOT, snapshot),
-            restore=self._guard(_SNAPSHOT, restore),
-        )
+        return self._bind_segment_adapter(open_engine, create, run, snapshot, restore)
 
     def _edge_record(self):
         def open_engine(output, caps, raw_options):

@@ -2,7 +2,7 @@ import { activeProject } from './projectContext';
 import { apiGet, apiConnectionMessage, enc, type JsonRecord } from './transport';
 
 export type AdvancedRoute = 'voice' | 'assistant' | 'communications' | 'security' | 'developer' | 'engine' | 'science' | 'twin' | 'vault' | 'scraper' | 'finetune' | 'gallery' | 'cookbook' | 'ultramodel' | 'personalos' | 'g25advanced' | 'voiceconv' | 'modelserve' | 'factprovenance';
-export type AdvancedTab = string;
+type AdvancedTab = string;
 
 /**
  * Read endpoints currently implemented by OpenAgent for each advanced view.

@@ -109,7 +109,7 @@ class ModelServeManager:
         """Load persisted session state."""
         if self.state_file.exists():
             try:
-                with open(self.state_file) as f:
+                with open(self.state_file, encoding="utf-8") as f:
                     state = json.load(f)
                     for session_dict in state.get("sessions", []):
                         session = ModelServeSession(
@@ -407,25 +407,3 @@ class ModelServeManager:
         return [s.to_dict() for session_id, s in self.sessions.items()
                 if self.session_metadata.get(session_id, {}).get("project") == project
                 and self.session_metadata.get(session_id, {}).get("owner") == owner]
-
-    @serialized_session_operation
-    def cleanup_stopped_sessions(self, older_than_seconds: int = 3600) -> int:
-        """Clean up stopped sessions older than threshold."""
-        now = time.time()
-        to_delete = []
-
-        for session_id, session in self.sessions.items():
-            if session.status == "stopped" and session.stopped_at:
-                age = now - session.stopped_at
-                if age > older_than_seconds:
-                    to_delete.append(session_id)
-
-        for session_id in to_delete:
-            del self.sessions[session_id]
-            self.session_metadata.pop(session_id, None)
-            self._processes.pop(session_id, None)
-
-        if to_delete:
-            self._save_state()
-
-        return len(to_delete)

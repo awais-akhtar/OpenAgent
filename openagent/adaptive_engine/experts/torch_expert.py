@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import importlib
-from itertools import islice
 
 import numpy as np
 
@@ -20,6 +18,7 @@ from .expert_kernels import (
     _lease,
     _validate_configuration,
     _validate_routes,
+    _group_routes,
 )
 from ..accelerators.device_execution_policy import admit_fp32
 
@@ -149,16 +148,7 @@ class TorchExpertBackend:
             dtype,
         )
         batch = _finite_matrix(inputs, hidden_size)
-        try:
-            route_rows = list(islice(iter(route_batch), len(batch) + 1))
-        except TypeError:
-            raise TypeError("route_batch must be an iterable of route lists") from None
-        if len(route_rows) != len(batch):
-            raise ValueError("one route list is required for each input row")
-        grouped = OrderedDict()
-        for row, routes in enumerate(route_rows):
-            for key, weight in _validate_routes(routes, f"route_batch[{row}]"):
-                grouped.setdefault(key, []).append((row, weight))
+        grouped = _group_routes(route_batch, len(batch))
         if not self.info().available:
             raise RuntimeError(self.info().unavailable_reason)
         torch = self._torch

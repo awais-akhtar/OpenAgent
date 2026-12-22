@@ -33,13 +33,11 @@ from __future__ import annotations
 import ctypes
 import logging
 import platform
-import struct
 import threading
 import time
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
-from ..engine_checks import strict_json_loads, unique_pairs_hook
 
 logger = logging.getLogger(__name__)
 
@@ -283,58 +281,6 @@ class ExpertFileIndex:
     def lookup(self, expert_id: str) -> Optional[Tuple[Path, int, int]]:
         with self._lock:
             return self._index.get(expert_id)
-
-    @classmethod
-    def from_safetensors_header(
-        cls, shard_path: Path, expert_id_prefix: str = "model.layers"
-    ) -> "ExpertFileIndex":
-        """Build an index from one safetensors shard by reading its JSON header.
-
-        Only tensor keys that start with ``expert_id_prefix`` are indexed.
-        """
-        idx = cls()
-        try:
-            with open(shard_path, "rb") as f:
-                prefix = f.read(8)
-                if len(prefix) != 8:
-                    raise ValueError("truncated SafeTensors header length")
-                header_len = struct.unpack("<Q", prefix)[0]
-                if not 0 < header_len <= 16 * 1024 * 1024:
-                    raise ValueError("SafeTensors header exceeds metadata admission")
-                raw = f.read(header_len)
-                if len(raw) != header_len:
-                    raise ValueError("truncated SafeTensors header")
-                header = strict_json_loads(
-                    raw, unique_pairs_hook("duplicate tensor metadata field")
-                )
-                if type(header) is not dict:
-                    raise ValueError("SafeTensors metadata must be an object")
-                file_size = f.seek(0, 2)
-            # safetensors header: {"tensor_name": {"dtype":…,"shape":…,"data_offsets":[start,end]}, "__metadata__":{…}}
-            data_start = 8 + header_len  # data region begins here
-            for key, meta in header.items():
-                if key == "__metadata__":
-                    continue
-                if not key.startswith(expert_id_prefix):
-                    continue
-                if type(meta) is not dict:
-                    raise ValueError("invalid SafeTensors tensor metadata")
-                offsets = meta.get("data_offsets")
-                if type(offsets) is not list or len(offsets) != 2:
-                    raise ValueError("invalid SafeTensors tensor extent")
-                start, end = offsets
-                if (
-                    type(start) is not int
-                    or type(end) is not int
-                    or not 0 <= start < end <= file_size - data_start
-                ):
-                    raise ValueError("SafeTensors tensor extent exceeds file")
-                idx.register(key, shard_path, data_start + start, end - start)
-        except (OSError, ValueError, UnicodeError, RecursionError) as exc:
-            raise ValueError(
-                f"could not index SafeTensors shard: {shard_path}"
-            ) from exc
-        return idx
 
     def size(self) -> int:
         with self._lock:

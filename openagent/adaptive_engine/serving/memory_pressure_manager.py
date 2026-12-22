@@ -409,10 +409,6 @@ class Phase2MemoryManager:
 
     # ---- telemetry ----------------------------------------------------------
 
-    def latest_snapshot(self) -> Optional[MemorySnapshot]:
-        with self._lock:
-            return self._snapshots[-1] if self._snapshots else None
-
     def metrics(self) -> dict:
         with self._lock:
             snap = self._snapshots[-1] if self._snapshots else MemorySnapshot()

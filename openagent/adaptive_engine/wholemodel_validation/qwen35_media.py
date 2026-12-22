@@ -857,7 +857,14 @@ def load_media_fixture(
     return result
 
 
-def run_media_configuration(configuration, *, offline_root):
+def run_media_configuration(
+    configuration,
+    *,
+    offline_root,
+    label="Qwen3.5",
+    schema_family="qwen35",
+    case_class=Qwen35MediaCase,
+):
     from .runner import load_adapter, pinned_artifacts
     from .comparison import Tolerance
 
@@ -876,9 +883,11 @@ def run_media_configuration(configuration, *, offline_root):
         type(configuration) is not dict
         or set(configuration) != fields
         or configuration["schema"]
-        != "openagent.qwen35-media-comparison-configuration.v1"
+        != f"openagent.{schema_family}-media-comparison-configuration.v1"
     ):
-        raise ValueError("exact pinned Qwen3.5 media comparison configuration required")
+        raise ValueError(
+            f"exact pinned {label} media comparison configuration required"
+        )
     pins = configuration["artifacts"]
     pinned_artifacts({"artifacts": pins}, offline_root)
     case = load_media_fixture(
@@ -886,6 +895,7 @@ def run_media_configuration(configuration, *, offline_root):
         fixture_config=configuration["fixture_config"],
         artifact_pins=pins,
         max_bytes=configuration["max_observation_bytes"],
+        case_class=case_class,
     )
     policy = configuration["tolerance"]
     if type(policy) is not dict or set(policy) != {"atol", "rtol"}:
@@ -930,8 +940,34 @@ def create_candidate(*, offline_root, options):
     meta = copy.deepcopy(options["metadata"])
     if meta.get("authoritative") is True:
         raise ValueError("candidate cannot declare authoritative oracle identity")
-    reader = Qwen35PublisherCacheReader(
-        family="qwen3_5_moe_text",
+    return build_media_candidate(
+        Qwen35MediaAdapter,
+        Qwen35PublisherCacheReader,
+        "qwen3_5_moe_text",
+        "Qwen3.5",
+        "candidate media metadata differs from executed model geometry",
+        loader=loader,
+        root=root,
+        meta=meta,
+        options=options,
+    )
+
+
+def build_media_candidate(
+    adapter_class,
+    reader_class,
+    family,
+    label,
+    geometry_error,
+    *,
+    loader,
+    root,
+    meta,
+    options,
+):
+    """Bind a pinned wrapper loader and its cache reader to a media adapter."""
+    reader = reader_class(
+        family=family,
         config=options["config"],
         role="candidate",
         max_export_bytes=options["max_cache_export_bytes"],
@@ -945,14 +981,12 @@ def create_candidate(*, offline_root, options):
         )
         != meta["evidence_schema"]
     ):
-        raise ValueError("complete executed Qwen3.5 routing schema required")
+        raise ValueError(f"complete executed {label} routing schema required")
     if (
         meta.get("num_layers") != reader.config.num_hidden_layers
         or meta.get("vocabulary_size") != reader.config.vocab_size
     ):
-        raise ValueError(
-            "candidate media metadata differs from executed model geometry"
-        )
+        raise ValueError(geometry_error)
     decoder_options = copy.deepcopy(dict(options.get("decoder_options", {})))
 
     def fresh(*, seed):
@@ -960,7 +994,7 @@ def create_candidate(*, offline_root, options):
             seed=seed, offline_root=str(root), options=copy.deepcopy(decoder_options)
         )
 
-    return Qwen35MediaAdapter(
+    return adapter_class(
         fresh,
         meta,
         reader,

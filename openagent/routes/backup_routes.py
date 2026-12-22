@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile
 
@@ -32,6 +33,19 @@ class BackupRouteDependencies:
     read_json: Any
 
 
+def _backup_archive_arg(payload: dict[str, Any], deps: BackupRouteDependencies) -> str:
+    """An archive named over HTTP must sit inside the managed backups folder."""
+    raw = str(payload.get("path", "")).strip()
+    if not raw:
+        return raw
+    root = Path(deps.backups.backup_dir).resolve()
+    path = Path(raw)
+    resolved = (path if path.is_absolute() else root / path).resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError("Backup archive must be inside the backups folder.")
+    return str(resolved)
+
+
 def handle_get(path: str, deps: BackupRouteDependencies) -> JsonRouteResult | None:
     if path == "/api/backups":
         return JsonRouteResult({"backups": deps.backups.backups()})
@@ -54,10 +68,10 @@ def handle_post(path: str, deps: BackupRouteDependencies) -> JsonRouteResult | N
             )
             return JsonRouteResult({"backup": backup}, HTTPStatus.CREATED)
         if path == "/api/backups/restore-dry-run":
-            result = deps.backups.restore_dry_run(str(payload.get("path", "")).strip())
+            result = deps.backups.restore_dry_run(_backup_archive_arg(payload, deps))
             return JsonRouteResult(result)
         result = deps.backups.restore(
-            str(payload.get("path", "")).strip(),
+            _backup_archive_arg(payload, deps),
             confirm=parse_bool(payload.get("confirm"), default=False),
         )
         return JsonRouteResult(result)

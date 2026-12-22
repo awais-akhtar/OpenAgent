@@ -151,21 +151,6 @@ class DeadlineBatchScheduler:
                 chosen = ordinary[:limit]
             return [replace(item, metadata=deepcopy(item.metadata)) for item in chosen]
 
-    def complete_step(self, request_id: str, *, tokens: int = 1) -> dict[str, Any]:
-        if type(tokens) is not int or tokens <= 0:
-            raise ValueError("positive integer completed token count required")
-        with self._lock:
-            request = self._requests.get(request_id)
-            if not request:
-                raise KeyError(request_id)
-            request.remaining_tokens = max(0, request.remaining_tokens - tokens)
-            complete = request.remaining_tokens == 0
-            payload = request.to_dict()
-            payload["complete"] = complete
-            if complete:
-                self._requests.pop(request_id, None)
-            return payload
-
     def status(self) -> dict[str, Any]:
         with self._lock:
             by_priority: dict[str, int] = {}

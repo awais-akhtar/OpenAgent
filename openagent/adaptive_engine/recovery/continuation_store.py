@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from ..engine_checks import canonical_json_bytes
+from ..engine_checks import canonical_json_bytes, open_nofollow_readonly
 from ..engine_checks import unique_pairs_hook
 import os
 from ..residency.owned_file_descriptor import close_after_failure, fdopen_owned
@@ -131,13 +131,7 @@ class DurableContinuationStore:
         before = path.stat()
         if not 0 < before.st_size <= 65536:
             raise MemoryError("continuation catalog record extent exceeds admission")
-        descriptor = os.open(
-            path,
-            os.O_RDONLY
-            | getattr(os, "O_BINARY", 0)
-            | getattr(os, "O_NOFOLLOW", 0)
-            | getattr(os, "O_NONBLOCK", 0),
-        )
+        descriptor = open_nofollow_readonly(path)
         try:
             if not stat.S_ISREG(os.fstat(descriptor).st_mode):
                 raise ValueError("regular opened continuation record required")

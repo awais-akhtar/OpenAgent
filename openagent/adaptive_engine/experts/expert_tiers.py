@@ -396,14 +396,6 @@ class ExpertTierManager:
             copy.pinned = True
             return True
 
-    def unpin_hot(self, expert_id: str) -> bool:
-        with self._lock:
-            copy = self._expert(expert_id).copies.get(ResidencyTier.HOT_HOST)
-            if copy is None:
-                return False
-            copy.pinned = False
-            return True
-
     def evict(self, expert_id: str, tier: ResidencyTier | str) -> bool:
         target = ResidencyTier(tier)
         if target is ResidencyTier.STORAGE:

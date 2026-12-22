@@ -7,9 +7,9 @@ import { activeProject } from '../../api/projectContext';
 // Phase 6: a Work Graph view of the persisted CodeQ graph, run tasks and evidence.
 // It reads only persisted backend records.
 
-export type GraphState = 'neutral' | 'active' | 'verified' | 'attention' | 'failed';
+type GraphState = 'neutral' | 'active' | 'verified' | 'attention' | 'failed';
 
-export const STATE_LABEL: Record<GraphState, string> = {
+const STATE_LABEL: Record<GraphState, string> = {
   neutral: 'Queued / unstarted',
   active: 'Active',
   verified: 'Verified',
@@ -47,8 +47,8 @@ export function checkState(status: unknown): GraphState {
 
 export const LEGEND: GraphState[] = ['neutral', 'active', 'verified', 'attention', 'failed'];
 
-export type GraphView = 'Project' | 'Code' | 'Tasks' | 'Evidence';
-export const VIEWS: GraphView[] = ['Project', 'Code', 'Tasks', 'Evidence'];
+type GraphView = 'Project' | 'Code' | 'Tasks' | 'Evidence';
+const VIEWS: GraphView[] = ['Project', 'Code', 'Tasks', 'Evidence'];
 
 /** Code nodes whose path matches the filter, in stable order, bounded for display. */
 export function filterCodeNodes(nodes: JsonRecord[], query: string, limit = 200): { rows: JsonRecord[]; total: number } {

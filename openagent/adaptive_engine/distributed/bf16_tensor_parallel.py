@@ -5,7 +5,7 @@ import hashlib
 
 import numpy as np
 
-from .tensor_parallel import TensorParallelProjections, shard_bounds, _failure_type_name
+from .tensor_parallel import TensorParallelProjections, shard_bounds, _failure_message
 from ..v41_execution.bf16_projections import PublisherBF16Projections
 
 
@@ -88,12 +88,7 @@ class BF16TensorParallelProjections(TensorParallelProjections):
                     self.device.type,
                 )
             except BaseException as failure:
-                message = _failure_type_name(failure)
-                error = (
-                    message + ": cooperative interruption"
-                    if isinstance(failure, (InterruptedError, KeyboardInterrupt))
-                    else message
-                )
+                error = _failure_message(failure)
             self._agree(descriptor, error)
             with self.local_stage((descriptor, "source-pin-allocation")):
                 identities = [None] * self.world_size
@@ -206,12 +201,7 @@ class BF16TensorParallelProjections(TensorParallelProjections):
                     policy,
                 )
             except BaseException as failure:
-                message = _failure_type_name(failure)
-                error = (
-                    message + ": cooperative interruption"
-                    if isinstance(failure, (InterruptedError, KeyboardInterrupt))
-                    else message
-                )
+                error = _failure_message(failure)
             self._agree(descriptor, error)
             input_digest = None
             with self.local_stage((descriptor, "bf16-input-fingerprint")):
@@ -232,12 +222,7 @@ class BF16TensorParallelProjections(TensorParallelProjections):
                     )
                     self._check_stage_cancelled()
                 except BaseException as failure:
-                    message = _failure_type_name(failure)
-                    error = (
-                        message + ": cooperative interruption"
-                        if isinstance(failure, (InterruptedError, KeyboardInterrupt))
-                        else message
-                    )
+                    error = _failure_message(failure)
                 self._agree(descriptor, error)
                 torch = self.torch
                 with torch.inference_mode():

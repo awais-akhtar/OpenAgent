@@ -88,16 +88,6 @@ class NativeLibraries:
             raise ValueError("no registered resident decoder for " + str(model_type))
         return self.path(DECODER_LIBRARIES[model_type])
 
-    def k3(self, *, packed=False):
-        from .execution_factories import K3Libraries
-
-        return K3Libraries(
-            recurrence=self.path("kimi"),
-            operators=self.path("tensor_ops"),
-            attention=self.path("k3_attention"),
-            mxfp4=self.path("mxfp4") if packed else None,
-        )
-
     def v41(self, *, packed=False):
         result = {
             "execution": self.path("v41_kernels"),
